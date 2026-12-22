@@ -113,7 +113,7 @@ CLI overrides use the form `--<property>=<value>` and must come **after** `-c`. 
 | CSV export | on | Primary. |
 | FHIR sample | 25 patients | `--fhir-sample 25`; schema/payload realism check only. |
 
-Resulting volume at seed 42 (measured on the shipped run): **1133 patients -> 68,840 encounters -> 767,995 observations -> 39,558 conditions**, in ~145 s with `-Xmx2g`, `thread_pool_size=1`. That is well above the 5,000-20,000 record target. For weak-label experiments with 10k-50k message batches, raise `-p` to 2000 (about 1.4M observations) or sample the queue backlog (`--queue-size 5000`). 500 patients gives about 34k encounters.
+Resulting volume at seed 42 (measured on the shipped run): **1133 patients -> 68,840 encounters -> 768,018 observations -> 39,561 conditions**, in ~110-150 s with `-Xmx2g`, `thread_pool_size=1`. That is well above the 5,000-20,000 record target. For weak-label experiments with 10k-50k message batches, raise `-p` to 2000 (about 1.4M observations) or sample the queue backlog (`--queue-size 5000`). 500 patients gives about 34k encounters.
 
 Synthea treats `-p` as a target and may overshoot: `-p 1000` produced 1133 patients, `-p 25` produced 26 FHIR bundles, and `-p 3` produced 3 patients. Two 1000-patient runs at seed 42 differed by 1 encounter (68,839 vs 68,840), so expect tiny +/- differences in generated row counts; the split, labels, noise and sampling logic itself is deterministic.
 
@@ -284,12 +284,13 @@ python -m pipeline.audit render                # rebuild ACTION_LOG.md + CSV fro
 ```
 
 - In code, wrap a function with `@audited("action_type")` (see `verify_dataset.py`) or call `AuditLogger().log(...)`.
+- Machine paths are removed before writing: the repo root becomes `<repo>`, the user home becomes `~`, and other absolute paths become `<local>`. Logs stay portable and safe to commit.
 
 ---
 
 ## 8. Repository hygiene (`.gitignore`)
 
-Ignored: `output/`, `vendor/` + `*.jar`, all data dumps (`*.csv`, `*.json`, `*.jsonl`, `*.parquet`, `*.xlsx`, ...), `logs/`, `phi_key_map.csv`, secrets/`.env`/AWS credentials, JVM/Maven/Gradle build dirs, virtualenvs, OS/IDE files, caches and DB files. Tracked: `*.py`, `README.md`, `ACTION_LOG.md`, `docs/`, `config/synthea.properties.example`, `requirements.txt`, `.gitignore`, and small fixtures under `fixtures/` if added.
+Ignored: `output/`, `vendor/` + `*.jar`, all data dumps (`*.csv`, `*.json`, `*.jsonl`, `*.parquet`, `*.xlsx`, ...), `logs/`, `phi_key_map.csv`, secrets/`.env`/AWS credentials, JVM/Maven/Gradle build dirs, virtualenvs, OS/IDE files, caches and DB files. Database files (`*.db`, `*.sqlite*`, `*.duckdb`, `*.sql`, dumps, `pgdata/`, `local_db/`, ...) are ignored, but migration and schema SQL stay trackable (`!**/migrations/**`, `!**/schema*.sql`). Tracked: `*.py`, `README.md`, `ACTION_LOG.md`, `docs/`, `config/synthea.properties.example`, `requirements.txt`, `.gitignore`, and small fixtures under `fixtures/` if added.
 
 `logs/action_audit_log.jsonl` is **ignored on purpose**: it holds local paths and run IDs. `ACTION_LOG.md` carries the same information in readable form and is committed. To share the JSONL/CSV with the team, attach it to the review mail.
 
@@ -303,7 +304,7 @@ python verify_dataset.py      # hard checks + docs/EXPERIMENT_SUMMARY.md
 
 Hard checks: all artifacts exist; unique encounter IDs; no encounter or patient shared between train and test; labels valid; rules reproduce labels on all uncorrupted rows; train has no corrupted rows and always `schema_valid`; 10-15% of test corrupted; research subset 20-30% of patients with zero identifier columns and `phi_field_count = 0`; queue JSONL schema, order, queue mapping, malformed payloads == `invalid_format` count. The report also includes class balance, label rule breakdown, sensitivity table, failure-injection table, feature summary by tier, null rates, and sample P0/P1/P2 rows.
 
-Result at seed 42: 21/21 checks pass. Re-applying the static rule to the **degraded** features disagrees with the preserved label on 4.16% of corrupted test rows (59 rows); this is the gap the ML model and recovery agent must close.
+Result at seed 42: 22/22 checks pass. Re-applying the static rule to the **degraded** features disagrees with the preserved label on 4.16% of corrupted test rows (59 rows); this is the gap the ML model and recovery agent must close.
 
 One-off learnability check (not part of the repo; scikit-learn `HistGradientBoostingClassifier` on `MODEL_FEATURE_COLUMNS`, class = `urgency_id`): clean test rows macro-F1 0.987 (accuracy 0.995); corrupted test rows only macro-F1 0.879, P0 recall 0.62. So the exported features are learnable and failure injection really degrades the P0 signal.
 

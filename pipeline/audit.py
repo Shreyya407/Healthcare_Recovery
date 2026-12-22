@@ -43,6 +43,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import secrets
 import sys
 import time
@@ -134,6 +135,35 @@ def _rel(path: str | os.PathLike) -> str:
         return p.as_posix()
 
 
+# Absolute paths that belong to one machine, not to the repo.
+_WIN_ABS_RE = re.compile(r"[A-Za-z]:\\[^\s\"'|;]*")
+_POSIX_ABS_RE = re.compile(r"(?<![\w.])/(?:[A-Za-z]/)?(?:home|Users)/[^\s\"'|;]*")
+
+
+def _sanitize(text: Any) -> str:
+    """Replace machine-specific absolute paths with placeholders.
+
+    Keeps tracked logs portable: the repo root becomes ``<repo>``, the user
+    home becomes ``~`` and any other absolute path becomes ``<local>``.
+    """
+    s = str(text)
+    home = Path.home()
+    for raw in {
+        str(ROOT),
+        ROOT.as_posix(),
+        str(ROOT).replace("\\", "\\\\"),
+        str(ROOT).replace("\\", "/"),
+    }:
+        if raw:
+            s = s.replace(raw, "<repo>")
+    for raw in {str(home), home.as_posix(), str(home).replace("\\", "/")}:
+        if raw:
+            s = s.replace(raw, "~")
+    s = _WIN_ABS_RE.sub("<local>", s)
+    s = _POSIX_ABS_RE.sub("<local>", s)
+    return s
+
+
 def _join(value: Any, sep: str = "; ") -> str:
     """Normalise lists/dicts to a single CSV-friendly string."""
     if value is None:
@@ -185,6 +215,16 @@ class AuditLogger:
             "status": status,
             "notes": notes,
         }
+        # Never write machine-specific paths into the audit trail.
+        for key in (
+            "command_or_function",
+            "input_artifacts",
+            "output_artifacts",
+            "row_counts_before_after",
+            "sha256_checksums",
+            "notes",
+        ):
+            record[key] = _sanitize(record[key])
         with JSONL_PATH.open("a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
         self._rewrite_csv()
@@ -328,7 +368,7 @@ _MD_FOOTER = """
 
 def _md_escape(text: str, limit: int = 160) -> str:
     """Make a cell safe for a Markdown table and trim long text."""
-    s = str(text).replace("|", "\\|").replace("\n", " ").strip()
+    s = _sanitize(text).replace("|", "\\|").replace("\n", " ").strip()
     if len(s) > limit:
         s = s[: limit - 1] + "…"
     return s

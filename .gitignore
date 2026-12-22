@@ -108,6 +108,11 @@ sqs_local/
 *.db.zip
 # Database dumps and SQLite/Postgres/MySQL data directories
 *.sql
+# Schema and migration SQL are code (not local data). Keep them trackable.
+!migrations/
+!migrations/**
+!**/migrations/**
+!**/schema*.sql
 pgdata/
 postgres_data/
 mysql_data/

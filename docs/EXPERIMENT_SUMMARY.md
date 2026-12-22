@@ -2,7 +2,7 @@
 
 Project: **Clinical-Urgency and Privacy-Aware Agentic AI-Based Cloud Data Pipeline Orchestrator for Autonomous Failure Recovery**  
 Team: Prashil, Shreya, Bhargavi - SRM IST, Department of Networking and Communications  
-Run ID: `run-20261222T192736-0723ee` | Generated: 2026-12-22T19:28:34Z  
+Run ID: `run-20261222T204412-e2d2f8` | Generated: 2026-12-22T20:44:59Z  
 Source: Synthea CSV export (synthetic patients, no real PHI). Regenerate with `python build_dataset.py && python verify_dataset.py`.
 
 ## 1. Build summary (paste into Excel experiment log)
@@ -11,8 +11,8 @@ Source: Synthea CSV export (synthetic patients, no real PHI). Regenerate with `p
 |---|---|
 | Patients (clean) | 1133 |
 | Encounters (final dataset rows) | 68840 |
-| Conditions (raw) | 39558 |
-| Observations (raw) | 767995 |
+| Conditions (raw) | 39561 |
+| Observations (raw) | 768018 |
 | Observations without ENCOUNTER (patient-level, excluded from links) | 0 |
 | Encounters with >=1 vital sign | 15944 |
 | Train records (80% patients) | 57035 |
@@ -75,14 +75,14 @@ Failure share of test split: **12.00%** (target 10-15%).
 |---|---|---|---|---|---|---|---|
 | P0 | 3463 | 0.076 | 114001.302 | 0.994 | 19.612 | 965.462 | 0.77 |
 | P1 | 8667 | 0.094 | 91105.987 | 0.993 | 18.145 | 919.435 | 2.19 |
-| P2 | 56710 | 0.000 | 94647.963 | 0.993 | 18.723 | 923.332 | 0.66 |
+| P2 | 56710 | 0.000 | 94647.963 | 0.993 | 18.723 | 923.333 | 0.66 |
 
 ## 7. Null-rate report (model feature columns)
 
 | Feature | Train null % | Test null % | Train mean / dtype |
 |---|---|---|---|
 | encounter_class_observed | 0.0% | 0.0% | str |
-| encounter_duration_min | 0.0% | 0.0% | 299.913 |
+| encounter_duration_min | 0.0% | 0.0% | 299.918 |
 | heart_rate | 79.7% | 79.6% | 80.518 |
 | systolic_bp | 78.3% | 79.5% | 118.906 |
 | diastolic_bp | 78.3% | 79.5% | 78.953 |
@@ -104,7 +104,7 @@ Failure share of test split: **12.00%** (target 10-15%).
 | record_age_hours | 0.0% | 0.0% | 97917.479 |
 | completeness_ratio | 0.0% | 0.0% | 1.000 |
 | phi_field_count | 0.0% | 0.0% | 18.657 |
-| payload_size_bytes | 0.0% | 0.0% | 925.327 |
+| payload_size_bytes | 0.0% | 0.0% | 925.328 |
 | schema_valid | 0.0% | 0.0% | bool |
 
 Raw vitals are null when the encounter has no such measurement (normal in Synthea: not every visit records every vital).
