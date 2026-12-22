@@ -1,4 +1,4 @@
-# Phase 2 foundation: ML detection, priority and recovery orchestrator
+# Phase 2: ML detection, priority and recovery orchestrator
 
 This branch (`feat/phase2-ml-recovery-orchestrator`) adds the Phase 2 scaffold on top of the Phase 1 data package. Phase 1 files are unchanged.
 
@@ -6,23 +6,30 @@ This branch (`feat/phase2-ml-recovery-orchestrator`) adds the Phase 2 scaffold o
 
 | Package | Purpose |
 |---|---|
-| `pipelines/` | Required feature contract (`REQUIRED_FEATURES`), leakage guard, model inference wrapper with tunable P0 threshold |
+| `pipelines/` | Feature contract (`REQUIRED_FEATURES` + ablation `encounter_class_observed`), leakage guard, one-hot encoder, model inference wrapper with tunable P0 threshold |
 | `detection/` | Failure class catalog (7 classes) and deterministic detector on observed features + telemetry |
 | `priority/` | Deterministic clinical priority score from urgency, severity, deadline, dependencies and wait time |
 | `privacy/` | Hard privacy policy gate (IAM role, destination, encryption, direct identifiers) |
 | `recovery/` | Recovery plan per failure class; a privacy denial always wins |
 | `verification/` | Post-recovery record checks (schema, completeness, sensitivity, policy compliance) |
-| `orchestrator/` | FIFO baseline replay and AI-prioritized replay with metrics |
+| `orchestrator/` | Routing view, four replay configurations, timing/quality metrics, rule-isolation check |
 | `tests/` | Pytest unit tests (no data files required) |
 | `.github/workflows/ci.yml` | Runs the tests on push and pull request |
 
 ## 2. Model training (`train_model.py`)
 
-- Features: `vital_abnormality_score`, `record_age_hours`, `completeness_ratio`, `phi_field_count`, `payload_size_bytes`.
+Two feature sets with the same protocol:
+
+- `baseline_5_features` (ablation baseline): `vital_abnormality_score`, `record_age_hours`, `completeness_ratio`, `phi_field_count`, `payload_size_bytes`.
+- `with_encounter_class_observed`: the five features plus `encounter_class_observed` (one-hot over fixed categories; unknown or unseen values map to `unknown`). The field is observed at inference time. On masked-metadata corruption it is `unknown`, so the model falls back to the five features.
+
+Protocol:
+
 - Split: Phase 1 patient-grouped 80/20 split, with a patient-grouped 15% validation slice from train for the P0 threshold.
 - Threshold: chosen on validation by maximising the P0 F2 score (recall weighted twice as much as precision).
 - Models: logistic regression, decision tree, random forest, XGBoost, LightGBM.
-- Selection: highest P0 recall on corrupted test rows, then corrupted macro-F1.
+- Selection: highest P0 recall on corrupted test rows, then corrupted macro-F1. The primary model comes from `with_encounter_class_observed`.
+- Reporting: per-tier precision, recall and F1, macro-F1, P0 PR-AUC (average precision), macro one-vs-rest PR-AUC, and clean-row metrics.
 - Save: `artifacts/models/urgency_model.pkl` + `model_metadata.json`, `artifacts/metrics/model_comparison.{csv,json}`, `artifacts/plots/*.png` (all gitignored), plus tracked `docs/MODEL_RESULTS.md`.
 
 ## 3. Failure classes
@@ -48,6 +55,7 @@ Phase 1 injection names map as: `processing` -> processing_error, `storage_depen
 - wait time: `1 - exp(-wait_hours / 24)`
 - dependencies: `min(1, count / 5)`
 - ties break by urgency tier, then message key. No randomness.
+- The urgency tier in replay comes from the trained model (`load_model_urgency_fn`). The observed-feature heuristic is a fallback only when no model artifact exists.
 
 ## 5. Privacy policy gate
 
@@ -61,16 +69,27 @@ Phase 1 injection names map as: `processing` -> processing_error, `storage_depen
 
 The orchestrator runs the gate before detection, scoring and delivery. No model score or LLM output can change a denial.
 
-## 6. Queue replay
+## 6. Queue replay and four-configuration evaluation
 
-`orchestrator/router.py` replays `output/processed/queue_backlog.jsonl`:
+`orchestrator/router.py` and `orchestrator/evaluation.py` replay `output/processed/queue_backlog.jsonl`.
 
-- `fifo_replay`: delivers in `fifo_sequence` order, no failure recovery.
-- `ai_prioritized_replay`: privacy gate -> failure detection -> recovery plan -> priority ranking -> delivery.
-- Ground truth (`ground_truth`, `is_corrupted`) is read only for metrics after routing.
+Routing only receives `routing_view(msg)`: message id, FIFO sequence, sensitivity label, gate flags, dependency/deadline and observed features. It removes `ground_truth`, `is_corrupted`, `simulated_failure_class`, `recommended_queue`, `priority_rank`, `corruption_type` and payload text. Ground truth is used only for metrics after delivery. `assert_rule_isolation` routes twice - once on the clean view, once with wrong ground truth and rule fields attached - and fails if the order, outcomes or scores change.
 
-Metrics: `p0_mean_position`, `p0_max_position`, `p0_in_first_100`, `delivered`, `corrupted_recovered`, `corrupted_failed`, `privacy_blocked`.
+| Configuration | Routing | Priority | Recovery |
+|---|---|---|---|
+| `fifo` | FIFO order | no | no |
+| `generic_self_healing` | FIFO order | no | detection + recovery plan |
+| `clinical_priority_only` | priority order | model-based | no |
+| `clinical_impact_privacy_recovery` | priority order | model-based | detection + recovery plan |
+
+Metrics: `p0_mean_position`, `p0_max_position`, `p0_in_first_100`, `delivered`, `corrupted_recovered`, `recovery_success_rate`, `mttr_minutes`, `deadline_success_rate`, `p0_deadline_success_rate`, `data_integrity_rate`, `privacy_blocked`, `privacy_violations`, `quarantined`, `recovery_attempts_total`, `processing_minutes_total`.
+
+- Timing is a deterministic simulation: 0.05 min service time per message; recovery adds a per-record delay (2-3 min) without blocking the queue.
+- Evaluation-only SLA deadlines: P0 = 1 h, P1 = 1.5 h, P2 = 4 h. They are not visible to routing or scoring.
+- `evaluate_recovery.py` asserts `privacy_violations == 0` and rule isolation, then writes `artifacts/metrics/recovery_evaluation.{csv,json}` and tracked `docs/EVALUATION_RESULTS.md`.
 
 ```bash
-python -c "from orchestrator.router import replay_backlog; import json; print(json.dumps(replay_backlog('output/processed/queue_backlog.jsonl'), indent=2))"
+python train_model.py --seed 42
+python evaluate_recovery.py
+python -m pytest -q
 ```

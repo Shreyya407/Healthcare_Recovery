@@ -13,10 +13,10 @@
 | Dataset build, joins, labels, split, failure injection | `build_dataset.py`, `pipeline/labeling.py`, `pipeline/noise.py`, `pipeline/features.py` | Prashil | Phase 1 done |
 | Verification and report tables | `verify_dataset.py`, `docs/EXPERIMENT_SUMMARY.md` | Shreya | Phase 1 done |
 | Audit trail and repository hygiene | `ACTION_LOG.md`, `pipeline/audit.py`, `.gitignore` | Shreya | Phase 1 done |
-| Model training and evaluation | `train_model.py`, `pipelines/`, `docs/MODEL_RESULTS.md` | Bhargavi | Phase 2 foundation |
+| Model training and evaluation | `train_model.py`, `pipelines/`, `docs/MODEL_RESULTS.md` | Bhargavi | Phase 2: 5-feature baseline + `encounter_class_observed` ablation |
 | Failure detection, recovery plans, verification | `detection/`, `recovery/`, `verification/` | Bhargavi | Phase 2 foundation |
-| Priority scoring and privacy policy gate | `priority/`, `privacy/` | Prashil | Phase 2 foundation |
-| Queue replay (FIFO vs AI-prioritized) and CI | `orchestrator/`, `tests/`, `.github/workflows/ci.yml` | Shreya | Phase 2 foundation |
+| Priority scoring and privacy policy gate | `priority/`, `privacy/` | Prashil | Phase 2: priority/privacy checks, 0 privacy violations |
+| Queue replay, four-config evaluation and CI | `orchestrator/`, `evaluate_recovery.py`, `tests/`, `.github/workflows/ci.yml`, `docs/EVALUATION_RESULTS.md` | Shreya | Phase 2: rule-isolation check and 4-config replay results |
 
 ## How to record contribution evidence
 

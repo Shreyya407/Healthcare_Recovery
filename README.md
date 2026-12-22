@@ -310,14 +310,18 @@ One-off learnability check (not part of the repo; scikit-learn `HistGradientBoos
 
 ## 10. Phase 2 foundation (branch `feat/phase2-ml-recovery-orchestrator`)
 
-Phase 2 adds model training (`train_model.py`, 5 required features, P0 recall on corrupted rows), failure detection (7 classes), deterministic priority scoring, a hard privacy policy gate, recovery plans, post-recovery verification, FIFO vs AI-prioritized queue replay and CI (`pytest` + GitHub Actions). See `docs/PHASE2_ARCHITECTURE.md`, `docs/MODEL_RESULTS.md` and `docs/CONTRIBUTIONS.md`.
+Phase 2 adds model training (`train_model.py`), failure detection (7 classes), deterministic priority scoring, a hard privacy policy gate, recovery plans, post-recovery verification, four-configuration queue replay, and CI (`pytest` + GitHub Actions). See `docs/PHASE2_ARCHITECTURE.md`, `docs/MODEL_RESULTS.md`, `docs/EVALUATION_RESULTS.md` and `docs/CONTRIBUTIONS.md`.
+
+- Model protocol: 5-feature ablation baseline vs the same five features plus observed `encounter_class_observed`; per-tier precision/recall/F1 and PR-AUC.
+- Replay configurations: FIFO, generic self-healing, clinical-priority-only, and clinical-impact + privacy-constrained recovery. All use the hard privacy gate; routing never reads ground truth or Phase 1 rule outputs.
 
 ```bash
 python train_model.py --seed 42     # needs output/processed/features_*.parquet
+python evaluate_recovery.py         # needs output/processed/queue_backlog.jsonl + model artifact
 python -m pytest -q                 # unit tests, no data needed
 ```
 
-Model artifacts, metrics and plots go to `artifacts/` (gitignored). The tracked result summary is `docs/MODEL_RESULTS.md`.
+Model artifacts, metrics and plots go to `artifacts/` (gitignored). The tracked summaries are `docs/MODEL_RESULTS.md` and `docs/EVALUATION_RESULTS.md`.
 
 ## 11. Reproducibility note
 

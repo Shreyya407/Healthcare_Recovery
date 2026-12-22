@@ -1,16 +1,19 @@
-"""Queue replay: FIFO baseline vs AI-prioritized recovery.
+"""Queue replay: FIFO baseline, self-healing, clinical priority and full orchestrator.
 
-Both replays read the same SQS-style backlog (queue_backlog.jsonl) and use the
-same hard privacy gate. The FIFO baseline delivers in fifo_sequence order and
-has no failure recovery. The AI path runs, in this fixed order:
+All replays read the same SQS-style backlog (queue_backlog.jsonl) and use the
+same hard privacy gate. Configurations:
 
-  1. privacy gate (hard, never bypassed),
-  2. failure detection + recovery plan,
-  3. clinical priority score on the observed features,
-  4. delivery in priority order.
+  * ``fifo_replay``: consume in fifo_sequence order, no failure recovery.
+  * ``generic_self_healing_replay``: FIFO order, failure detection + recovery
+    plans, no clinical priority.
+  * ``clinical_priority_only_replay``: clinical priority ranking, no recovery.
+  * ``ai_prioritized_replay``: privacy gate -> failure detection -> recovery
+    plan -> model-based clinical priority ranking -> delivery.
 
-Ground-truth fields (``ground_truth``) are read only for metrics after
-delivery. Routing never reads them.
+Routing reads only operational fields. Use :func:`routing_view` to remove
+evaluation-only fields (``ground_truth``, ``is_corrupted``,
+``simulated_failure_class``, ``recommended_queue``, ``priority_rank``) before a
+replay. Ground truth is read only for metrics after delivery.
 """
 
 from __future__ import annotations
@@ -20,13 +23,51 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
+import pandas as pd
+
 from detection.detectors import detect_failure
-from pipelines.features import REQUIRED_FEATURES
-from priority.scoring import PriorityInput, PriorityResult, rank_messages
+from pipelines.features import ENCOUNTER_CLASS_FEATURE
+from priority.scoring import PriorityInput, PriorityResult, rank_messages, score_priority
 from privacy.policy import DataRequest, PolicyDecision, PrivacyPolicyGate
 from recovery.plans import plan_recovery
 
 UrgencyFn = Callable[[Mapping[str, Any]], str]
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_MODEL_PATH = ROOT / "artifacts" / "models" / "urgency_model.pkl"
+
+# Fields that must never reach routing logic.
+EVALUATION_ONLY_FIELDS: frozenset[str] = frozenset(
+    {
+        "ground_truth",
+        "is_corrupted",
+        "simulated_failure_class",
+        "recommended_queue",
+        "priority_rank",
+        "corruption_type",
+        "urgency_label",
+        "urgency_id",
+        "urgency_reason",
+        "split",
+        "payload",
+        "payload_text",
+        "payload_sha256",
+    }
+)
+
+# Top-level operational fields kept by routing_view().
+ROUTING_TOP_LEVEL_FIELDS: tuple[str, ...] = (
+    "message_id",
+    "fifo_sequence",
+    "sensitivity_label",
+    "contains_direct_identifiers",
+    "privacy_breach",
+    "delivery_error",
+    "dependency_error",
+    "ingestion_lag_hours",
+    "dependency_count",
+    "deadline_utc",
+)
 
 
 @dataclass(frozen=True)
@@ -49,6 +90,7 @@ class DeliveryResult:
     failure_class: str | None = None
     recovery_action: str | None = None
     policy_reasons: tuple[str, ...] = ()
+    policy_blocked: bool = False
 
 
 @dataclass
@@ -65,6 +107,8 @@ class ReplayMetrics:
     corrupted_recovered: int = 0
     corrupted_failed: int = 0
     privacy_blocked: int = 0
+    privacy_violations: int = 0
+    quarantined: int = 0
     outcomes: dict[str, int] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
@@ -81,6 +125,8 @@ class ReplayMetrics:
             "corrupted_recovered": self.corrupted_recovered,
             "corrupted_failed": self.corrupted_failed,
             "privacy_blocked": self.privacy_blocked,
+            "privacy_violations": self.privacy_violations,
+            "quarantined": self.quarantined,
             "outcomes": dict(sorted(self.outcomes.items())),
         }
 
@@ -99,9 +145,24 @@ def load_messages(path: str | Path) -> list[dict[str, Any]]:
     return out
 
 
+def routing_view(msg: Mapping[str, Any]) -> dict[str, Any]:
+    """Return only the operational fields that routing may read.
+
+    Removes ground truth, labels, corruption flags and Phase 1 rule outputs.
+    """
+    view: dict[str, Any] = {k: msg[k] for k in ROUTING_TOP_LEVEL_FIELDS if k in msg}
+    feats = dict(msg.get("features") or {})
+    for key in EVALUATION_ONLY_FIELDS:
+        feats.pop(key, None)
+    view["features"] = feats
+    view.setdefault("message_id", "")
+    view.setdefault("fifo_sequence", 0)
+    return view
+
+
 def heuristic_urgency(features: Mapping[str, Any]) -> str:
     """Fallback tier from observed features (no model). Used without a model."""
-    enc_class = str(features.get("encounter_class_observed", "")).strip().lower()
+    enc_class = str(features.get(ENCOUNTER_CLASS_FEATURE, "")).strip().lower()
     try:
         vas = float(features.get("vital_abnormality_score", 0.0) or 0.0)
     except (TypeError, ValueError):
@@ -113,6 +174,32 @@ def heuristic_urgency(features: Mapping[str, Any]) -> str:
     return "P2"
 
 
+def model_urgency_fn(model: Any) -> UrgencyFn:
+    """Wrap a trained UrgencyModel as a feature-mapping -> tier function."""
+
+    def _predict(features: Mapping[str, Any]) -> str:
+        row = model.row_from_features(dict(features))
+        try:
+            tier = model.predict_tier(pd.DataFrame([row]))[0]
+        except Exception:
+            # Invalid or incomplete observed features fall back to P1 rather
+            # than a private rule or ground truth.
+            return "P1"
+        return tier
+
+    return _predict
+
+
+def load_model_urgency_fn(model_path: str | Path | None = None) -> UrgencyFn:
+    """Load the trained urgency model and return its tier prediction function."""
+    from pipelines.inference import UrgencyModel
+
+    path = Path(model_path) if model_path is not None else DEFAULT_MODEL_PATH
+    if not path.exists():
+        raise FileNotFoundError(f"Urgency model not found: {path}")
+    return model_urgency_fn(UrgencyModel.load(path))
+
+
 def _message_features(msg: Mapping[str, Any]) -> dict[str, Any]:
     feats = dict(msg.get("features") or {})
     for key in ("schema_valid", "completeness_ratio"):
@@ -122,7 +209,6 @@ def _message_features(msg: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _policy_request(msg: Mapping[str, Any], cfg: ReplayConfig) -> DataRequest:
-    feats = _message_features(msg)
     return DataRequest(
         message_id=str(msg.get("message_id", "")),
         sensitivity_label=str(msg.get("sensitivity_label", "")),
@@ -152,6 +238,10 @@ def _summarise(
             m.delivered += 1
         if r.outcome == "blocked_privacy":
             m.privacy_blocked += 1
+        if r.outcome == "quarantined":
+            m.quarantined += 1
+        if r.delivered and r.policy_blocked:
+            m.privacy_violations += 1
 
     p0_positions: list[int] = []
     for r in results:
@@ -178,6 +268,15 @@ def _summarise(
     return m
 
 
+def summarise_results(
+    strategy: str,
+    messages: Iterable[Mapping[str, Any]],
+    results: list[DeliveryResult],
+) -> ReplayMetrics:
+    """Public wrapper to score delivered results against original messages."""
+    return _summarise(strategy, [dict(m) for m in messages], results)
+
+
 def fifo_replay(
     messages: Iterable[Mapping[str, Any]],
     cfg: ReplayConfig | None = None,
@@ -200,6 +299,7 @@ def fifo_replay(
                     outcome="blocked_privacy",
                     delivered=False,
                     policy_reasons=policy.reasons,
+                    policy_blocked=True,
                 )
             )
             continue
@@ -218,21 +318,27 @@ def fifo_replay(
     return results, _summarise("fifo", msgs, results)
 
 
-def ai_prioritized_replay(
+def _priority_recovery_replay(
     messages: Iterable[Mapping[str, Any]],
-    cfg: ReplayConfig | None = None,
-    gate: PrivacyPolicyGate | None = None,
-    urgency_fn: UrgencyFn | None = None,
+    cfg: ReplayConfig,
+    gate: PrivacyPolicyGate,
+    urgency_fn: UrgencyFn | None,
+    *,
+    strategy: str,
+    priority: bool,
+    recover: bool,
 ) -> tuple[list[DeliveryResult], ReplayMetrics]:
-    """AI path: hard privacy gate, detection, recovery, priority ranking."""
-    cfg = cfg or ReplayConfig()
-    gate = gate or PrivacyPolicyGate()
-    urgency_fn = urgency_fn or heuristic_urgency
+    """Shared engine for the three non-FIFO configurations.
+
+    ``priority`` ranks candidates with the deterministic priority score.
+    ``recover`` executes the recovery plan for detected failures.
+    """
+    fn = urgency_fn or heuristic_urgency
     msgs = sorted((dict(m) for m in messages), key=lambda m: int(m.get("fifo_sequence", 0)))
+    meta = {str(m.get("message_id", "")): m for m in msgs}
 
     immediate: dict[str, DeliveryResult] = {}
     candidates: list[tuple[str, PriorityInput]] = []
-    input_by_id: dict[str, PriorityInput] = {}
 
     for msg in msgs:
         mid = str(msg.get("message_id", ""))
@@ -248,6 +354,7 @@ def ai_prioritized_replay(
                 failure_class="privacy_violation",
                 recovery_action="block_and_escalate",
                 policy_reasons=policy.reasons,
+                policy_blocked=True,
             )
             continue
 
@@ -258,14 +365,14 @@ def ai_prioritized_replay(
             immediate[mid] = DeliveryResult(
                 message_id=mid,
                 fifo_sequence=seq,
-                outcome="quarantined",
+                outcome="quarantined" if recover else "failed_invalid_payload",
                 delivered=False,
                 failure_class=detection.failure_class,
-                recovery_action=plan.action,
+                recovery_action=plan.action if recover else None,
             )
             continue
 
-        tier = urgency_fn(feats)
+        tier = fn(feats) if priority else "P2"
         p_input = PriorityInput(
             urgency=tier,
             severity=detection.severity,
@@ -273,11 +380,13 @@ def ai_prioritized_replay(
             wait_time_hours=0.0,
             dependency_count=int(msg.get("dependency_count", 0) or 0),
         )
-        input_by_id[mid] = p_input
         candidates.append((mid, p_input))
 
-    ranked = rank_messages(candidates, cfg.now_utc)
-    meta = {str(m.get("message_id")): m for m in msgs}
+    if priority:
+        ranked = rank_messages(candidates, cfg.now_utc)
+    else:
+        candidates.sort(key=lambda t: int(meta.get(t[0], {}).get("fifo_sequence", 0)))
+        ranked = [(mid, score_priority(p_in, cfg.now_utc)) for mid, p_in in candidates]
 
     results: list[DeliveryResult] = []
     position = 0
@@ -285,9 +394,11 @@ def ai_prioritized_replay(
         msg = meta.get(mid, {})
         feats = _message_features(msg)
         detection = detect_failure(feats)
+        action: str | None = None
         outcome = "delivered"
-        if detection.detected:
-            outcome = "recovered_" + str(plan_recovery(detection).action)
+        if detection.detected and recover:
+            action = plan_recovery(detection).action
+            outcome = "recovered_" + action
         position += 1
         results.append(
             DeliveryResult(
@@ -298,21 +409,72 @@ def ai_prioritized_replay(
                 position=position,
                 priority=p_res,
                 failure_class=detection.failure_class,
-                recovery_action=plan_recovery(detection).action if detection.detected else None,
+                recovery_action=action,
             )
         )
     results.extend(immediate.values())
     results.sort(key=lambda r: (r.position is None, r.position or 0, r.fifo_sequence))
-    return results, _summarise("ai_prioritized", msgs, results)
+    return results, _summarise(strategy, msgs, results)
+
+
+def generic_self_healing_replay(
+    messages: Iterable[Mapping[str, Any]],
+    cfg: ReplayConfig | None = None,
+    gate: PrivacyPolicyGate | None = None,
+) -> tuple[list[DeliveryResult], ReplayMetrics]:
+    """FIFO order with failure detection and automatic recovery; no priority."""
+    cfg = cfg or ReplayConfig()
+    gate = gate or PrivacyPolicyGate()
+    return _priority_recovery_replay(
+        messages, cfg, gate, None, strategy="generic_self_healing", priority=False, recover=True
+    )
+
+
+def clinical_priority_only_replay(
+    messages: Iterable[Mapping[str, Any]],
+    cfg: ReplayConfig | None = None,
+    gate: PrivacyPolicyGate | None = None,
+    urgency_fn: UrgencyFn | None = None,
+) -> tuple[list[DeliveryResult], ReplayMetrics]:
+    """Clinical priority ranking without failure recovery."""
+    cfg = cfg or ReplayConfig()
+    gate = gate or PrivacyPolicyGate()
+    return _priority_recovery_replay(
+        messages, cfg, gate, urgency_fn, strategy="clinical_priority_only", priority=True, recover=False
+    )
+
+
+def ai_prioritized_replay(
+    messages: Iterable[Mapping[str, Any]],
+    cfg: ReplayConfig | None = None,
+    gate: PrivacyPolicyGate | None = None,
+    urgency_fn: UrgencyFn | None = None,
+) -> tuple[list[DeliveryResult], ReplayMetrics]:
+    """Full path: hard privacy gate, detection, recovery, priority ranking."""
+    cfg = cfg or ReplayConfig()
+    gate = gate or PrivacyPolicyGate()
+    return _priority_recovery_replay(
+        messages, cfg, gate, urgency_fn, strategy="ai_prioritized", priority=True, recover=True
+    )
 
 
 def replay_backlog(
     path: str | Path,
     cfg: ReplayConfig | None = None,
     urgency_fn: UrgencyFn | None = None,
+    model_path: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Run both replays on a backlog file and return the metrics side by side."""
+    """Run FIFO and full AI replays on a backlog file.
+
+    Uses the trained model when available; falls back to the observed-feature
+    heuristic only when no model artifact exists.
+    """
     msgs = load_messages(path)
+    if urgency_fn is None:
+        try:
+            urgency_fn = load_model_urgency_fn(model_path)
+        except FileNotFoundError:
+            urgency_fn = heuristic_urgency
     _, fifo_m = fifo_replay(msgs, cfg)
     _, ai_m = ai_prioritized_replay(msgs, cfg, urgency_fn=urgency_fn)
     return {"fifo": fifo_m.as_dict(), "ai_prioritized": ai_m.as_dict()}
