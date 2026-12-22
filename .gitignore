@@ -61,6 +61,10 @@ secrets/
 # ---------------------------------------------------------------------------
 logs/
 *.log
+# Phase 2 model artifacts, metrics and plots (rebuilt by train_model.py)
+artifacts/
+mlruns/
+wandb/
 tmp/
 temp/
 .tmp/

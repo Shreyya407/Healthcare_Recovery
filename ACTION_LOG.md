@@ -48,6 +48,34 @@ the matching `success` rows as each step executes.
 | # | timestamp_utc | run_id | actor | action_type | command_or_function | row_counts_before_after | status | notes |
 |---|---|---|---|---|---|---|---|---|
 | 1 | 2026-12-22T20:48:40.562Z | run-20261222T204840-6bedbb | Prashil | manual_pr | Open PR data-pipeline-setup -> main (PR #1) |  | success | Description includes Phase 1 deliverables, fixes, measured counts, privacy/gitignore confirmation, Review 1 c… |
+| 2 | 2026-12-22T20:58:46.611Z | run-20261222T205828-34b4cb | Prashil | setup | urllib.request.urlretrieve('https://github.com/synthetichealth/synthea/releases/download/… |  | success | downloaded 197028434 bytes in 17.8s; jar is gitignored; rollback: delete vendor/ |
+| 3 | 2026-12-22T21:01:41.208Z | run-20261222T205828-34b4cb | Prashil | generate | "<local> Files\Java\jdk-23\bin\java.exe" -Xmx2g -jar <repo>\vendor\synthea-with-dependenc… | patients=1133; encounters=68840; conditions=39561; observations=76801… | success | duration_s=173.6; seed=42; clinician_seed=42; ref_date=20260101; location=Massachusetts/Boston; jar_sha256=..… |
+| 4 | 2026-12-22T21:01:46.018Z | run-20261222T210141-024a93 | Prashil | validate | build_dataset.load_raw: read_csv(dtype=str) + required-column check | patients=1133; encounters=68840; conditions=39561; observations=76801… | success | loaded tables=['careplans', 'conditions', 'encounters', 'medications', 'observations', 'patients', 'procedure… |
+| 5 | 2026-12-22T21:01:46.028Z | run-20261222T210141-024a93 | Prashil | validate | build_dataset.clean_patients: drop null Id, drop duplicate Id (keep first) | patients=1133->1133 | success | invalid_id_rows=0; duplicate_id_rows=0 |
+| 6 | 2026-12-22T21:01:46.049Z | run-20261222T210141-024a93 | Prashil | validate | build_dataset.clean_encounters: drop null Id/PATIENT, drop duplicate Id, drop orphan pati… | encounters=68840->68840 | success | invalid_key_rows=0; duplicate_id_rows=0; orphan_rows=0 |
+| 7 | 2026-12-22T21:01:52.068Z | run-20261222T210141-024a93 | Prashil | merge | build_dataset.build_condition_aggregates: conditions groupby ENCOUNTER (count + descripti… | conditions=39561->39561; matched_conditions=39561->39561; encounter_g… | success | exact_duplicate_rows=0; unmatched_condition_rows=0; join key: conditions.ENCOUNTER = encounters.Id |
+| 8 | 2026-12-22T21:01:58.918Z | run-20261222T210141-024a93 | Prashil | merge | build_dataset.build_observation_aggregates: vitals last-value-per-vital pivot (CODE->cano… | observations=768018->767813; vital_encounter_rows=0->38624 | success | exact_duplicates=205; unlinked_observations(no ENCOUNTER)=0; vital_rows=61131; non_numeric_vital_values=0; jo… |
+| 9 | 2026-12-22T21:01:59.221Z | run-20261222T210141-024a93 | Prashil | merge | build_dataset.merge_conditions | encounters=68840->68840 | success | conditions.ENCOUNTER = encounters.Id; aggregates: condition_count, condition_text; how=left; validate=many_to… |
+| 10 | 2026-12-22T21:01:59.354Z | run-20261222T210141-024a93 | Prashil | merge | build_dataset.merge_observations | encounters=68840->68840 | success | vitals pivot + observation_count; observations.ENCOUNTER = encounters.Id; how=left; validate=many_to_one; rig… |
+| 11 | 2026-12-22T21:01:59.983Z | run-20261222T210141-024a93 | Prashil | merge | build_dataset.build_simple_aggregate[medications]: groupby ENCOUNTER -> medication_count,… | medications=54047->54047; encounter_groups=0->31523 | success | unmatched_rows=0; join key: medications.ENCOUNTER = encounters.Id |
+| 12 | 2026-12-22T21:02:00.107Z | run-20261222T210141-024a93 | Prashil | merge | build_dataset.merge_medications | encounters=68840->68840 | success | how=left; validate=many_to_one; right_rows=31523; row_explosion=no |
+| 13 | 2026-12-22T21:02:00.846Z | run-20261222T210141-024a93 | Prashil | merge | build_dataset.build_simple_aggregate[procedures]: groupby ENCOUNTER -> procedure_count, l… | procedures=179955->179955; encounter_groups=0->50472 | success | unmatched_rows=0; join key: procedures.ENCOUNTER = encounters.Id |
+| 14 | 2026-12-22T21:02:00.983Z | run-20261222T210141-024a93 | Prashil | merge | build_dataset.merge_procedures | encounters=68840->68840 | success | how=left; validate=many_to_one; right_rows=50472; row_explosion=no |
+| 15 | 2026-12-22T21:02:01.769Z | run-20261222T210141-024a93 | Prashil | merge | build_dataset.build_simple_aggregate[careplans]: groupby ENCOUNTER -> careplan_count, lef… | careplans=3757->3757; encounter_groups=0->3662 | success | unmatched_rows=0; join key: careplans.ENCOUNTER = encounters.Id |
+| 16 | 2026-12-22T21:02:01.872Z | run-20261222T210141-024a93 | Prashil | merge | build_dataset.merge_careplans | encounters=68840->68840 | success | how=left; validate=many_to_one; right_rows=3662; row_explosion=no |
+| 17 | 2026-12-22T21:02:37.908Z | run-20261222T210141-024a93 | Prashil | label | pipeline.labeling.classify_urgency (rule order: P0 class/vital/condition -> P1 class/vita… | encounters=68840->68840 | success | urgency_counts={'P0': 3463, 'P1': 8667, 'P2': 56710}; reason_groups={'routine': 56710, 'encounter_class': 617… |
+| 18 | 2026-12-22T21:02:37.918Z | run-20261222T210141-024a93 | Prashil | label | pipeline.labeling.count_phi_fields + select_research_patients + build_payloads (strip/has… | patients=1133->283; encounters=68840->17069 | success | sensitivity_counts={'PHI': 51771, 'De-identified': 17069}; research_patient_share=0.250; phi_field_count min/… |
+| 19 | 2026-12-22T21:02:39.673Z | run-20261222T210141-024a93 | Prashil | split | build_dataset.assign_split: sha256('split:seed:patient_id') ordering, 80/20, stratified b… | patients=1133->1133; encounters=68840->68840 | success | train_patients=906; test_patients=227; patient_overlap=0; tier_counts_by_split={'P0': {'test': 587, 'train': … |
+| 20 | 2026-12-22T21:02:56.847Z | run-20261222T210141-024a93 | Prashil | noise | pipeline.noise.inject_failures: deterministic 12% of TEST rows; types masked_encounter_cl… | test_records=11805->1417 | success | corrupted_share_of_test=0.1200; types={'masked_encounter_class': 496, 'stale_timestamp': 355, 'vital_dropout'… |
+| 21 | 2026-12-22T21:02:58.465Z | run-20261222T210141-024a93 | Prashil | export | build_dataset: to_parquet/to_csv features_train + features_test | all_records=68840->68840; train=0->57035; test=0->11805 | success | columns=37; model_feature_columns=25; parquet+CSV written |
+| 22 | 2026-12-22T21:02:59.689Z | run-20261222T210141-024a93 | Prashil | export | build_dataset: research_deidentified.csv (direct/quasi identifiers stripped, keys HMAC-ha… | research_records=0->17069; research_patients=0->283 | success | research_patient_share=0.250; columns dropped: SSN, DRIVERS, PASSPORT, names, ADDRESS, CITY, ZIP, LAT, LON, B… |
+| 23 | 2026-12-22T21:03:00.752Z | run-20261222T210141-024a93 | Prashil | export | build_dataset.build_queue_backlog: deterministic sample (20% P0 / 30% P1 / 50% P2 target)… | messages=0->3000 | success | tier_mix={'P0': 600, 'P1': 900, 'P2': 1500}; corrupted_messages=72; fields: recommended_queue (critical/urgen… |
+| 24 | 2026-12-22T21:03:00.808Z | run-20261222T210141-024a93 | Prashil | export | build_dataset: dataset_manifest.json | encounters=68840->68840 | success | duration_s=78.8; run_id=run-20261222T210141-024a93; rollback: delete <repo>\output\processed |
+| 25 | 2026-12-22T21:03:03.608Z | run-20261222T210301-6f58bc | Prashil | verify | verify_dataset.run_verification | train=57035; test=11805; corrupted_test=1417; checks_passed=22; check… | success | duration_s=1.75; patient_leakage=0; train_corrupted=0; corrupted_share_of_test=0.1200; rule_disagreement_on_c… |
+| 26 | 2026-12-22T21:08:36.992Z | run-20261222T210836-844024 | Prashil | train | train_model.py --seed 42 | train=47797; val=9238; test=11805; corrupted_test=1417 | success | selected=xgboost; features=['vital_abnormality_score', 'record_age_hours', 'completeness_ratio', 'phi_field_c… |
+| 27 | 2026-12-22T21:12:10.266Z | run-20261222T211210-4d6115 | Prashil | train | train_model.py --seed 42 | train=47797; val=9238; test=11805; corrupted_test=1417 | success | selected=logistic_regression; features=['vital_abnormality_score', 'record_age_hours', 'completeness_ratio', … |
+| 28 | 2026-12-22T21:13:07.576Z | run-20261222T211307-54d73c | Prashil | manual_scaffold | Create branch feat/phase2-ml-recovery-orchestrator and Phase 2 packages |  | success | Packages: feature contract+inference, 7 failure classes, deterministic priority score, hard privacy gate, rec… |
+| 29 | 2026-12-22T21:13:07.751Z | run-20261222T211307-5a5d25 | Prashil | verify | python -m pytest -q |  | success | 44 unit tests pass; replay_backlog on queue_backlog.jsonl: FIFO p0_mean_position=1415.923 vs AI 342.96; corru… |
 
 ## Summary table (paste-ready for the Excel experiment log)
 
@@ -55,11 +83,46 @@ the matching `success` rows as each step executes.
 | Step (action_type) | Actor | Status | Timestamp (UTC) | Key output / row counts |
 |---|---|---|---|---|
 | manual_pr | Prashil | success | 2026-12-22T20:48:40.562Z | https://github.com/Shreyya407/Healthcare_Recovery/pull/1 |
+| setup | Prashil | success | 2026-12-22T20:58:46.611Z | vendor/synthea-with-dependencies.jar |
+| generate | Prashil | success | 2026-12-22T21:01:41.208Z | patients=1133; encounters=68840; conditions=39561; observations=768018; medications=54047; procedures=179955; careplans… |
+| validate | Prashil | success | 2026-12-22T21:01:46.018Z | patients=1133; encounters=68840; conditions=39561; observations=768018; medications=54047; procedures=179955; careplans… |
+| validate | Prashil | success | 2026-12-22T21:01:46.028Z | patients=1133->1133 |
+| validate | Prashil | success | 2026-12-22T21:01:46.049Z | encounters=68840->68840 |
+| merge | Prashil | success | 2026-12-22T21:01:52.068Z | conditions=39561->39561; matched_conditions=39561->39561; encounter_groups=0->24968 |
+| merge | Prashil | success | 2026-12-22T21:01:58.918Z | observations=768018->767813; vital_encounter_rows=0->38624 |
+| merge | Prashil | success | 2026-12-22T21:01:59.221Z | encounters=68840->68840 |
+| merge | Prashil | success | 2026-12-22T21:01:59.354Z | encounters=68840->68840 |
+| merge | Prashil | success | 2026-12-22T21:01:59.983Z | medications=54047->54047; encounter_groups=0->31523 |
+| merge | Prashil | success | 2026-12-22T21:02:00.107Z | encounters=68840->68840 |
+| merge | Prashil | success | 2026-12-22T21:02:00.846Z | procedures=179955->179955; encounter_groups=0->50472 |
+| merge | Prashil | success | 2026-12-22T21:02:00.983Z | encounters=68840->68840 |
+| merge | Prashil | success | 2026-12-22T21:02:01.769Z | careplans=3757->3757; encounter_groups=0->3662 |
+| merge | Prashil | success | 2026-12-22T21:02:01.872Z | encounters=68840->68840 |
+| label | Prashil | success | 2026-12-22T21:02:37.908Z | encounters=68840->68840 |
+| label | Prashil | success | 2026-12-22T21:02:37.918Z | patients=1133->283; encounters=68840->17069 |
+| split | Prashil | success | 2026-12-22T21:02:39.673Z | patients=1133->1133; encounters=68840->68840 |
+| noise | Prashil | success | 2026-12-22T21:02:56.847Z | test_records=11805->1417 |
+| export | Prashil | success | 2026-12-22T21:02:58.465Z | all_records=68840->68840; train=0->57035; test=0->11805 |
+| export | Prashil | success | 2026-12-22T21:02:59.689Z | research_records=0->17069; research_patients=0->283 |
+| export | Prashil | success | 2026-12-22T21:03:00.752Z | messages=0->3000 |
+| export | Prashil | success | 2026-12-22T21:03:00.808Z | encounters=68840->68840 |
+| verify | Prashil | success | 2026-12-22T21:03:03.608Z | train=57035; test=11805; corrupted_test=1417; checks_passed=22; checks_total=22 |
+| train | Prashil | success | 2026-12-22T21:08:36.992Z | train=47797; val=9238; test=11805; corrupted_test=1417 |
+| train | Prashil | success | 2026-12-22T21:12:10.266Z | train=47797; val=9238; test=11805; corrupted_test=1417 |
+| manual_scaffold | Prashil | success | 2026-12-22T21:13:07.576Z | pipelines/, detection/, priority/, privacy/, recovery/, verification/, orchestrator/, tests/, .github/workflows/ci.yml,… |
+| verify | Prashil | success | 2026-12-22T21:13:07.751Z | tests/ |
 
 ### Runs recorded
 
 | run_id | actions recorded |
 |---|---|
 | run-20261222T204840-6bedbb | 1 |
+| run-20261222T205828-34b4cb | 2 |
+| run-20261222T210141-024a93 | 21 |
+| run-20261222T210301-6f58bc | 1 |
+| run-20261222T210836-844024 | 1 |
+| run-20261222T211210-4d6115 | 1 |
+| run-20261222T211307-54d73c | 1 |
+| run-20261222T211307-5a5d25 | 1 |
 
-_Generated by `pipeline/audit.py` on 2026-12-22T20:48:40.565Z (1 records)._
+_Generated by `pipeline/audit.py` on 2026-12-22T21:13:07.761Z (29 records)._
