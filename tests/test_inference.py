@@ -50,6 +50,23 @@ def test_model_urgency_fn_accepts_partial_feature_mapping():
     assert fn({}) in {"P0", "P1", "P2"}
 
 
+def test_prediction_ignores_ground_truth_and_rule_columns():
+    df = _rows()
+    X = encode_features(df, ABLATION_FEATURES)
+    clf = LogisticRegression(max_iter=1000).fit(X, df["urgency_id"].to_numpy())
+    model = UrgencyModel(clf, ABLATION_FEATURES, p0_threshold=0.5)
+    base = model.predict_tier(df.drop(columns=["urgency_id"]))
+
+    poisoned = df.drop(columns=["urgency_id"]).copy()
+    poisoned["urgency_label"] = "P2"
+    poisoned["urgency_id"] = 2
+    poisoned["recommended_queue"] = "standard"
+    poisoned["priority_rank"] = 2
+    poisoned["is_corrupted"] = True
+    poisoned["expected_failure_class"] = "privacy_violation"
+    assert model.predict_tier(poisoned) == base
+
+
 def test_five_feature_wrapper_still_accepts_required_features():
     df = _rows()
     X = encode_features(df, REQUIRED_FEATURES)

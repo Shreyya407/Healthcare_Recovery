@@ -40,6 +40,10 @@ vendor/
 !fixtures/schema_fixture_encounters.csv
 !fixtures/README.md
 
+# Small, PHI-free Phase 2 result exports for the team Excel log
+!docs/EXPERIMENT_RESULTS_PHASE2.csv
+!docs/EXPERIMENT_RESULTS_PHASE2.jsonl
+
 # FHIR JSON / XML bundles from Synthea (payload realism sample)
 output/**/*.json
 fhir/**/*.json

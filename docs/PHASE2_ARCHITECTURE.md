@@ -4,15 +4,19 @@ This branch (`feat/phase2-ml-recovery-orchestrator`) adds the Phase 2 scaffold o
 
 ## 1. Package layout
 
-| Package | Purpose |
+| Package / file | Purpose |
 |---|---|
-| `pipelines/` | Feature contract (`REQUIRED_FEATURES` + ablation `encounter_class_observed`), leakage guard, one-hot encoder, model inference wrapper with tunable P0 threshold |
+| `pipelines/` | Feature contract (`REQUIRED_FEATURES` + `encounter_class_observed`), leakage guard, one-hot encoder, model inference wrapper with tunable P0 threshold |
 | `detection/` | Failure class catalog (7 classes) and deterministic detector on observed features + telemetry |
 | `priority/` | Deterministic clinical priority score from urgency, severity, deadline, dependencies and wait time |
 | `privacy/` | Hard privacy policy gate (IAM role, destination, encryption, direct identifiers) |
 | `recovery/` | Recovery plan per failure class; a privacy denial always wins |
 | `verification/` | Post-recovery record checks (schema, completeness, sensitivity, policy compliance) |
-| `orchestrator/` | Routing view, four replay configurations, timing/quality metrics, rule-isolation check |
+| `orchestrator/router.py` | Routing view, configuration replay engines, rule-isolation check helper |
+| `orchestrator/benchmark.py` | Deterministic 3,000-message workload with all 7 failure classes and policy-violation payloads |
+| `orchestrator/evaluation.py` | Four-configuration repeated-trial evaluation, timing model, metrics |
+| `train_model.py` | Ablation A / Ablation B training, constrained threshold tuning, slice metrics, plots |
+| `evaluate_recovery.py` | Repeated-trial benchmark runner, privacy/rule assertions, MD/CSV/JSONL exports |
 | `tests/` | Pytest unit tests (no data files required) |
 | `.github/workflows/ci.yml` | Runs the tests on push and pull request |
 
@@ -20,17 +24,19 @@ This branch (`feat/phase2-ml-recovery-orchestrator`) adds the Phase 2 scaffold o
 
 Two feature sets with the same protocol:
 
-- `baseline_5_features` (ablation baseline): `vital_abnormality_score`, `record_age_hours`, `completeness_ratio`, `phi_field_count`, `payload_size_bytes`.
-- `with_encounter_class_observed`: the five features plus `encounter_class_observed` (one-hot over fixed categories; unknown or unseen values map to `unknown`). The field is observed at inference time. On masked-metadata corruption it is `unknown`, so the model falls back to the five features.
+- **Ablation A (Metadata-Only Baseline)**: `vital_abnormality_score`, `record_age_hours`, `completeness_ratio`, `phi_field_count`, `payload_size_bytes`.
+- **Ablation B (+ `encounter_class_observed`)**: the five features plus the observed encounter class (one-hot over fixed categories; unknown or unseen values map to `unknown`). The field is observed at inference time. On masked-metadata corruption it is `unknown`, so the model falls back to the five features. No label leakage.
 
 Protocol:
 
-- Split: Phase 1 patient-grouped 80/20 split, with a patient-grouped 15% validation slice from train for the P0 threshold.
-- Threshold: chosen on validation by maximising the P0 F2 score (recall weighted twice as much as precision).
+- Split: Phase 1 patient-grouped 80/20 split (57,035 train rows / 906 patients; 11,805 test rows / 227 patients; zero patient overlap).
+- Validation: patient-grouped 15% slice of train (9,238 rows). Phase 1 injects failures only into test, so the validation slice is clean.
+- Threshold: constrained objective. Constraint: validation P0 recall >= 0.75. Then maximise validation P0 F1, validation macro-F1, validation P0 precision.
 - Models: logistic regression, decision tree, random forest, XGBoost, LightGBM.
-- Selection: highest P0 recall on corrupted test rows, then corrupted macro-F1. The primary model comes from `with_encounter_class_observed`.
-- Reporting: per-tier precision, recall and F1, macro-F1, P0 PR-AUC (average precision), macro one-vs-rest PR-AUC, and clean-row metrics.
-- Save: `artifacts/models/urgency_model.pkl` + `model_metadata.json`, `artifacts/metrics/model_comparison.{csv,json}`, `artifacts/plots/*.png` (all gitignored), plus tracked `docs/MODEL_RESULTS.md`.
+- Selection: highest corrupted P0 recall, then corrupted macro-F1, within Ablation B. A precision-balanced alternative (highest corrupted P0 F1) is also reported.
+- Slices: full test, clean test, corrupted test, and corrupted subtypes `masked_class`, `vital_dropout`, `stale`, `format_anomaly`. Each slice reports per-tier precision, recall, F1, P0 PR-AUC, macro PR-AUC, and macro-F1.
+- Save (gitignored): `artifacts/models/urgency_model.pkl` + `model_metadata.json`, `artifacts/metrics/model_comparison*.{csv,json}`, `artifacts/plots/*.png`. Tracked summary: `docs/MODEL_RESULTS.md`.
+- SHAP is not installed. Feature importance uses deterministic permutation (mean drop in corrupted P0 recall).
 
 ## 3. Failure classes
 
@@ -41,10 +47,10 @@ Protocol:
 | processing_error | `encounter_class_observed == unknown` | replay_from_raw_source | yes |
 | invalid_format | `schema_valid == False` | quarantine_and_dlq | no |
 | storage_failure | `completeness_ratio < 1` with a known class | refetch_from_store | yes |
-| dependency_failure | `dependency_error` set | retry_dependency | yes |
-| privacy_violation | direct identifiers or policy denial | block_and_escalate | no |
+| dependency_failure (resource unavailability) | `dependency_error` set | retry_dependency | yes |
+| privacy_violation | direct identifiers, `privacy_breach`, or policy denial | block_and_escalate | no |
 
-Phase 1 injection names map as: `processing` -> processing_error, `storage_dependency` -> storage_failure, `ingestion` -> ingestion_failure, `invalid_format` -> invalid_format. Network, dependency and privacy classes need telemetry fields (`delivery_error`, `dependency_error`, `privacy_breach` / `contains_direct_identifiers`).
+Phase 1 injection names map as: `processing` -> processing_error, `storage_dependency` -> storage_failure, `ingestion` -> ingestion_failure, `invalid_format` -> invalid_format. The base backlog covers those four classes. `orchestrator/benchmark.py` adds observed telemetry for network, resource-unavailability and privacy-violation classes on the same workload.
 
 ## 4. Priority score
 
@@ -67,29 +73,41 @@ Phase 1 injection names map as: `processing` -> processing_error, `storage_depen
 - records with direct identifiers are never deliverable
 - unknown labels are denied (fail closed)
 
-The orchestrator runs the gate before detection, scoring and delivery. No model score or LLM output can change a denial.
+Only the Proposed Framework enforces the gate. The other three configurations run without a privacy gate, so the benchmark can measure their privacy violations.
 
-## 6. Queue replay and four-configuration evaluation
+## 6. Four-configuration repeated-trial evaluation
 
-`orchestrator/router.py` and `orchestrator/evaluation.py` replay `output/processed/queue_backlog.jsonl`.
+| Configuration | Routing | Priority | Recovery | Privacy gate |
+|---|---|---|---|---|
+| `fifo_baseline` | arrival order | no | no | no |
+| `generic_self_healing` | FIFO order | no | detection + recovery plan | no |
+| `clinical_priority_only` | priority order | model-based | no | no |
+| `proposed_framework` | priority order | model-based | detection + recovery plan | hard gate |
 
-Routing only receives `routing_view(msg)`: message id, FIFO sequence, sensitivity label, gate flags, dependency/deadline and observed features. It removes `ground_truth`, `is_corrupted`, `simulated_failure_class`, `recommended_queue`, `priority_rank`, `corruption_type` and payload text. Ground truth is used only for metrics after delivery. `assert_rule_isolation` routes twice - once on the clean view, once with wrong ground truth and rule fields attached - and fails if the order, outcomes or scores change.
+Zero-leakage design:
 
-| Configuration | Routing | Priority | Recovery |
-|---|---|---|---|
-| `fifo` | FIFO order | no | no |
-| `generic_self_healing` | FIFO order | no | detection + recovery plan |
-| `clinical_priority_only` | priority order | model-based | no |
-| `clinical_impact_privacy_recovery` | priority order | model-based | detection + recovery plan |
+- Routing receives only `routing_view(msg)`: message id, FIFO sequence, sensitivity label, gate/delivery attributes, dependency/deadline and observed features. It removes `ground_truth`, `is_corrupted`, `simulated_failure_class`, `recommended_queue`, `priority_rank`, `corruption_type`, `expected_failure_class` and payload text.
+- Model input is limited to the ablation feature contract; label and rule columns are rejected by the leakage guard.
+- `assert_rule_isolation` routes twice - once on the clean view, once with wrong ground truth, corruption flags, benchmark truth and Phase 1 rule fields attached - and fails if the order, outcomes or scores change.
+- `evaluate_recovery.py` asserts `privacy_violations == 0` for the Proposed Framework and checks that no evaluation field enters the routing view.
 
-Metrics: `p0_mean_position`, `p0_max_position`, `p0_in_first_100`, `delivered`, `corrupted_recovered`, `recovery_success_rate`, `mttr_minutes`, `deadline_success_rate`, `p0_deadline_success_rate`, `data_integrity_rate`, `privacy_blocked`, `privacy_violations`, `quarantined`, `recovery_attempts_total`, `processing_minutes_total`.
+Benchmark setup (`orchestrator/benchmark.py`):
 
-- Timing is a deterministic simulation: 0.05 min service time per message; recovery adds a per-record delay (2-3 min) without blocking the queue.
-- Evaluation-only SLA deadlines: P0 = 1 h, P1 = 1.5 h, P2 = 4 h. They are not visible to routing or scoring.
-- `evaluate_recovery.py` asserts `privacy_violations == 0` and rule isolation, then writes `artifacts/metrics/recovery_evaluation.{csv,json}` and tracked `docs/EVALUATION_RESULTS.md`.
+- Base backlog: 3,000 messages, 72 base corrupted rows (4 classes).
+- Injected on clean messages with a fixed seed: 20 network, 20 resource-unavailability, 20 privacy-violation detection messages, and 15 policy-only privacy violations (unauthorized destination or unencrypted payload).
+- Identical workload, failure schedule and resource budget across configurations and trials. Repeated trials change only timing jitter (seed + trial + message id).
+- Timing model: 0.05 min service time per message with +/-20% jitter; recovery adds a per-record 2-3 min delay and does not block the queue. Evaluation-only SLA deadlines: P0 = 1 h, P1 = 1.5 h, P2 = 4 h.
+
+Metrics: mean and P99 MTTR (overall and P0-only), deadline success rate, P0 deadline success rate / SLA violation rate, pipeline recovery success rate, recovered/verified record counts, data integrity rate, checksum match rate, privacy blocked/violations, detection rate by all 7 failure classes, recovery attempts, processing steps per message and retries per message.
+
+Outputs:
+
+- `docs/EXPERIMENT_RESULTS_PHASE2.md` (tracked summary)
+- `docs/EXPERIMENT_RESULTS_PHASE2.csv` and `docs/EXPERIMENT_RESULTS_PHASE2.jsonl` (tracked Excel exports)
+- `artifacts/metrics/experiment_results_phase2*.{csv,json,jsonl}` (gitignored copies)
 
 ```bash
-python train_model.py --seed 42
-python evaluate_recovery.py
+SYNTHEA_ACTOR=Bhargavi python train_model.py --seed 42 --actor Bhargavi
+SYNTHEA_ACTOR=Shreya python evaluate_recovery.py --trials 5 --seed 42 --actor Shreya
 python -m pytest -q
 ```

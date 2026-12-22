@@ -310,18 +310,19 @@ One-off learnability check (not part of the repo; scikit-learn `HistGradientBoos
 
 ## 10. Phase 2 foundation (branch `feat/phase2-ml-recovery-orchestrator`)
 
-Phase 2 adds model training (`train_model.py`), failure detection (7 classes), deterministic priority scoring, a hard privacy policy gate, recovery plans, post-recovery verification, four-configuration queue replay, and CI (`pytest` + GitHub Actions). See `docs/PHASE2_ARCHITECTURE.md`, `docs/MODEL_RESULTS.md`, `docs/EVALUATION_RESULTS.md` and `docs/CONTRIBUTIONS.md`.
+Phase 2 adds model training (`train_model.py`), failure detection (7 classes), deterministic priority scoring, a hard privacy policy gate, recovery plans, post-recovery verification, repeated-trial four-configuration evaluation, and CI (`pytest` + GitHub Actions). See `docs/PHASE2_ARCHITECTURE.md`, `docs/MODEL_RESULTS.md`, `docs/EXPERIMENT_RESULTS_PHASE2.md` and `docs/CONTRIBUTIONS.md`.
 
-- Model protocol: 5-feature ablation baseline vs the same five features plus observed `encounter_class_observed`; per-tier precision/recall/F1 and PR-AUC.
-- Replay configurations: FIFO, generic self-healing, clinical-priority-only, and clinical-impact + privacy-constrained recovery. All use the hard privacy gate; routing never reads ground truth or Phase 1 rule outputs.
+- Model protocol: Ablation A (metadata-only baseline) vs Ablation B (+ observed `encounter_class_observed`), with per-tier precision/recall/F1 and PR-AUC on clean, corrupted, full and corruption-subtype slices. Threshold uses a validation constraint of P0 recall >= 0.75, then maximises P0 F1.
+- Replay configurations: FIFO baseline, generic self-healing, clinical-priority-only, and Proposed Framework. Only the Proposed Framework enforces the hard privacy gate. Routing never reads ground truth, benchmark truth or Phase 1 rule outputs.
+- Benchmark: 5 repeated trials on the 3,000-message backlog with all 7 failure classes and injected unauthorized-destination/unencrypted payloads.
 
 ```bash
 python train_model.py --seed 42     # needs output/processed/features_*.parquet
-python evaluate_recovery.py         # needs output/processed/queue_backlog.jsonl + model artifact
+python evaluate_recovery.py --trials 5 --seed 42   # needs queue_backlog.jsonl + model artifact
 python -m pytest -q                 # unit tests, no data needed
 ```
 
-Model artifacts, metrics and plots go to `artifacts/` (gitignored). The tracked summaries are `docs/MODEL_RESULTS.md` and `docs/EVALUATION_RESULTS.md`.
+Model artifacts, metrics and plots go to `artifacts/` (gitignored). The tracked summaries are `docs/MODEL_RESULTS.md`, `docs/EXPERIMENT_RESULTS_PHASE2.md`, `docs/EXPERIMENT_RESULTS_PHASE2.csv` and `docs/EXPERIMENT_RESULTS_PHASE2.jsonl`.
 
 ## 11. Reproducibility note
 

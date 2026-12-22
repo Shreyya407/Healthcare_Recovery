@@ -1,22 +1,29 @@
-"""Train and compare urgency models: 5-feature ablation and encounter-class ablation.
+"""Train and compare urgency models: Ablation A vs Ablation B.
 
-Feature sets (all inference-time observed fields):
-  * baseline_5_features: vital_abnormality_score, record_age_hours,
-    completeness_ratio, phi_field_count, payload_size_bytes.
-  * with_encounter_class_observed: the five features plus
-    encounter_class_observed (one-hot). On masked_encounter_class corruption
-    this field is "unknown", so the model falls back to the five features.
+Ablation A (Metadata-Only Baseline): the five required operational features.
+Ablation B (+ encounter_class_observed): the five features plus the observed
+encounter class (one-hot). The field is present on clean rows and equals
+``unknown`` when processing lost the metadata, so there is no label leakage.
 
-Split: Phase 1 patient-grouped 80/20 split (zero patient overlap). A
-patient-grouped 15% validation slice of train tunes the P0 threshold.
-Models: Logistic Regression and Decision Tree vs Random Forest, XGBoost and
-LightGBM. Selection: highest P0 recall on CORRUPTED test rows, then macro-F1
-on corrupted rows. The primary model is selected from the feature set with
-``encounter_class_observed``; the five-feature run is kept as the ablation
-baseline.
+Split: Phase 1 patient-grouped 80/20 split (57,035 train rows / 906 patients;
+11,805 test rows / 227 patients; zero patient overlap). A patient-grouped 15%
+validation slice of train (9,238 rows) tunes the P0 threshold. Because Phase 1
+injects failures only into the test split, the validation slice is clean; the
+threshold constraint "P0 recall >= 0.75" is applied to validation P0 recall.
+Among thresholds that meet the constraint, the code maximises validation P0 F1,
+then validation macro-F1, then validation P0 precision.
+
+Models: Logistic Regression, Decision Tree, Random Forest, XGBoost, LightGBM.
+Selection: highest corrupted P0 recall, then corrupted macro-F1, from Ablation B.
+A precision-balanced alternative (highest corrupted P0 F1 in Ablation B) is
+also reported.
+
+Reported slices: full test, clean test, corrupted test, and the four corruption
+types (masked_class, vital_dropout, stale, format_anomaly), with per-tier
+precision, recall, F1, PR-AUC, and macro-F1.
 
 Artifacts (gitignored): artifacts/models/urgency_model.pkl + model_metadata.json,
-artifacts/metrics/model_comparison.{csv,json}, artifacts/plots/*.png.
+artifacts/metrics/model_comparison*.{csv,json}, artifacts/plots/*.png.
 Tracked summary: docs/MODEL_RESULTS.md.
 """
 
@@ -44,7 +51,8 @@ from sklearn.metrics import (  # noqa: E402
 
 from pipeline.audit import AuditLogger  # noqa: E402
 from pipelines.features import (  # noqa: E402
-    ENCOUNTER_CLASS_FEATURE,
+    ABLATION_A,
+    ABLATION_B,
     FEATURE_SETS,
     REQUIRED_FEATURES,
     assert_no_patient_leakage,
@@ -57,8 +65,28 @@ from pipelines.inference import UrgencyModel  # noqa: E402
 ROOT = Path(__file__).resolve().parent
 THRESHOLDS = [round(0.05 * i, 2) for i in range(1, 20)]
 P0_RECALL_WEIGHT = 2.0
-PRIMARY_FEATURE_SET = "with_encounter_class_observed"
+MIN_VAL_P0_RECALL = 0.75
+PRIMARY_FEATURE_SET = ABLATION_B
 TIERS = ("p0", "p1", "p2")
+
+ABLATION_LABELS: dict[str, str] = {
+    ABLATION_A: "Ablation A (Metadata-Only Baseline)",
+    ABLATION_B: "Ablation B (+ encounter_class_observed)",
+}
+
+# (display name, corruption_type value in the Phase 1 feature table)
+CORRUPTION_SLICES: tuple[tuple[str, str], ...] = (
+    ("masked_class", "masked_encounter_class"),
+    ("vital_dropout", "vital_dropout"),
+    ("stale", "stale_timestamp"),
+    ("format_anomaly", "format_anomaly"),
+)
+SLICE_NAMES: tuple[str, ...] = (
+    "full_test",
+    "clean_test",
+    "corrupted_test",
+    *(name for name, _ in CORRUPTION_SLICES),
+)
 
 
 def _val_patients(patient_ids: pd.Series, seed: int, share: float = 0.15) -> set[str]:
@@ -95,16 +123,20 @@ def _metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, float]:
 
 def _pr_auc(y_true: np.ndarray, proba: np.ndarray) -> dict[str, float]:
     """P0 PR-AUC (average precision) and macro one-vs-rest PR-AUC."""
-    out: dict[str, float] = {}
+    out: dict[str, float] = {"p0_pr_auc": 0.0, "macro_pr_auc": 0.0}
+    if len(y_true) == 0:
+        return out
     try:
-        out["p0_pr_auc"] = round(float(average_precision_score((y_true == 0).astype(int), proba[:, 0])), 4)
-    except ValueError:
-        out["p0_pr_auc"] = 0.0
+        value = float(average_precision_score((y_true == 0).astype(int), proba[:, 0]))
+        out["p0_pr_auc"] = round(0.0 if np.isnan(value) else value, 4)
+    except (ValueError, ZeroDivisionError):
+        pass
     try:
         onehot = np.eye(3)[y_true]
-        out["macro_pr_auc"] = round(float(average_precision_score(onehot, proba, average="macro")), 4)
-    except ValueError:
-        out["macro_pr_auc"] = 0.0
+        value = float(average_precision_score(onehot, proba, average="macro"))
+        out["macro_pr_auc"] = round(0.0 if np.isnan(value) else value, 4)
+    except (ValueError, ZeroDivisionError):
+        pass
     return out
 
 
@@ -163,22 +195,34 @@ def _build_models(seed: int) -> dict[str, Any]:
     return models
 
 
-def _tune_threshold(model: Any, X_val_encoded: pd.DataFrame, y_val: np.ndarray) -> tuple[float, dict[str, float]]:
-    """Pick the P0 threshold on validation by maximising the P0 F2 score."""
+def _tune_threshold(
+    model: Any, X_val_encoded: pd.DataFrame, y_val: np.ndarray
+) -> tuple[float, dict[str, float], bool]:
+    """Pick the P0 threshold with the constrained validation objective.
+
+    Constraint: validation P0 recall >= MIN_VAL_P0_RECALL (0.75). Objective:
+    maximise validation P0 F1, then validation macro-F1, then validation P0
+    precision. If no threshold meets the constraint, use the highest recall.
+    """
     proba = _ordered_proba(model, X_val_encoded)
-    best_thr, best = 0.5, {"p0_recall": -1.0, "p0_precision": 0.0, "macro_f1": 0.0}
-    best_key = (-1.0, -1.0)
+    best_thr: float | None = None
+    best_key: tuple[float, ...] | None = None
+    best_metrics: dict[str, float] = {}
+    fallback_thr, fallback_key, fallback_metrics = 0.5, (-1.0, -1.0), {}
     for thr in THRESHOLDS:
         pred = proba.argmax(axis=1).astype(int)
         pred[proba[:, 0] >= thr] = 0
         m = _metrics(y_val, pred)
-        # P0 F2 score: recall counts twice as much as precision.
-        p, r = m["p0_precision"], m["p0_recall"]
-        f2 = (5.0 * p * r / (4.0 * p + r)) if (4.0 * p + r) > 0 else 0.0
-        key = (round(f2, 6), m["macro_f1"])
-        if key > best_key:
-            best_key, best_thr, best = key, thr, m
-    return best_thr, best
+        recall_key = (round(m["p0_recall"], 6), round(m["p0_f1"], 6))
+        if recall_key > fallback_key:
+            fallback_thr, fallback_key, fallback_metrics = thr, recall_key, m
+        if m["p0_recall"] >= MIN_VAL_P0_RECALL:
+            key = (round(m["p0_f1"], 6), round(m["macro_f1"], 6), round(m["p0_precision"], 6))
+            if best_key is None or key > best_key:
+                best_key, best_thr, best_metrics = key, thr, m
+    if best_thr is None:
+        return fallback_thr, fallback_metrics, False
+    return best_thr, best_metrics, True
 
 
 def _p0_recall_drop_importance(
@@ -206,33 +250,45 @@ def _plot_comparison(df: pd.DataFrame, path: Path) -> None:
         part = df[df["feature_set"] == fs].sort_values("model")
         x = np.arange(len(part))
         w = 0.35
-        ax.bar(x - w / 2, part["corrupted_p0_recall"], w, label="Corrupted P0 recall")
-        ax.bar(x + w / 2, part["corrupted_macro_f1"], w, label="Corrupted macro-F1")
+        ax.bar(x - w / 2, part["corrupted_test_p0_recall"], w, label="Corrupted P0 recall")
+        ax.bar(x + w / 2, part["corrupted_test_macro_f1"], w, label="Corrupted macro-F1")
         ax.axhline(0.62, color="grey", linestyle="--", linewidth=1, label="Phase 1 baseline (0.62)")
         ax.set_xticks(x)
         ax.set_xticklabels(part["model"], rotation=20, ha="right")
         ax.set_ylim(0, 1.05)
         ax.set_ylabel("Score")
-        ax.set_title(f"{fs}")
+        ax.set_title(ABLATION_LABELS.get(fs, fs))
         ax.legend(fontsize=8)
-    fig.suptitle("Model comparison on corrupted test rows (seed 42)")
+    fig.suptitle("Ablation A vs Ablation B on corrupted test rows (seed 42)")
     fig.tight_layout()
     fig.savefig(path, dpi=120)
     plt.close(fig)
 
 
-def _plot_importance(importance: dict[str, float], path: Path, model_name: str, feature_set: str) -> None:
+def _plot_importance(
+    importance: dict[str, float], path: Path, model_name: str, feature_set: str
+) -> None:
     items = sorted(importance.items(), key=lambda kv: kv[1])
     fig, ax = plt.subplots(figsize=(8, 4))
     ax.barh([k for k, _ in items], [v for _, v in items], color="#2a6f97")
     ax.set_xlabel("Mean drop in corrupted P0 recall when shuffled")
-    ax.set_title(f"Feature importance - {model_name} ({feature_set}, corrupted rows)")
+    ax.set_title(f"Feature importance - {model_name} ({ABLATION_LABELS.get(feature_set, feature_set)})")
     fig.tight_layout()
     fig.savefig(path, dpi=120)
     plt.close(fig)
 
 
-def _feature_set_table(rows: list[dict[str, Any]]) -> list[str]:
+def _triplet(row: dict[str, Any], tier: str) -> str:
+    return (
+        f"{row[f'{tier}_precision']:.3f} / {row[f'{tier}_recall']:.3f} / {row[f'{tier}_f1']:.3f}"
+    )
+
+
+def _ap_pair(row: dict[str, Any]) -> str:
+    return f"{row.get('p0_pr_auc', 0.0):.3f} / {row.get('macro_pr_auc', 0.0):.3f}"
+
+
+def _corrupted_table(rows: list[dict[str, Any]]) -> list[str]:
     lines = [
         "| Model | P0 threshold | P0 P | P0 R | P0 F1 | P1 P | P1 R | P1 F1 | P2 P | P2 R | P2 F1 | Macro-F1 | P0 PR-AUC | Macro PR-AUC |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
@@ -243,76 +299,119 @@ def _feature_set_table(rows: list[dict[str, Any]]) -> list[str]:
             "{p2p:.3f} | {p2r:.3f} | {p2f:.3f} | {mf:.3f} | {ap0:.3f} | {apm:.3f} |".format(
                 model=row["model"],
                 thr=row["p0_threshold"],
-                p0p=row["corrupted_p0_precision"],
-                p0r=row["corrupted_p0_recall"],
-                p0f=row["corrupted_p0_f1"],
-                p1p=row["corrupted_p1_precision"],
-                p1r=row["corrupted_p1_recall"],
-                p1f=row["corrupted_p1_f1"],
-                p2p=row["corrupted_p2_precision"],
-                p2r=row["corrupted_p2_recall"],
-                p2f=row["corrupted_p2_f1"],
-                mf=row["corrupted_macro_f1"],
-                ap0=row["corrupted_p0_pr_auc"],
-                apm=row["corrupted_macro_pr_auc"],
+                p0p=row["corrupted_test_p0_precision"],
+                p0r=row["corrupted_test_p0_recall"],
+                p0f=row["corrupted_test_p0_f1"],
+                p1p=row["corrupted_test_p1_precision"],
+                p1r=row["corrupted_test_p1_recall"],
+                p1f=row["corrupted_test_p1_f1"],
+                p2p=row["corrupted_test_p2_precision"],
+                p2r=row["corrupted_test_p2_recall"],
+                p2f=row["corrupted_test_p2_f1"],
+                mf=row["corrupted_test_macro_f1"],
+                ap0=row["corrupted_test_p0_pr_auc"],
+                apm=row["corrupted_test_macro_pr_auc"],
             )
         )
     return lines
 
 
+def _slice_table(
+    slice_rows: list[dict[str, Any]], feature_set: str, slice_name: str
+) -> list[str]:
+    lines = [
+        "| Model | n | P0 P / R / F1 | P1 P / R / F1 | P2 P / R / F1 | Macro-F1 | P0 PR-AUC / Macro PR-AUC |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for row in slice_rows:
+        if row["slice"] != slice_name or row["feature_set"] != feature_set:
+            continue
+        lines.append(
+            f"| {row['model']} | {row['n_rows']} | {_triplet(row, 'p0')} | {_triplet(row, 'p1')} | "
+            f"{_triplet(row, 'p2')} | {row['macro_f1']:.3f} | {_ap_pair(row)} |"
+        )
+    return lines
+
+
+def _slice_lookup(slice_rows: list[dict[str, Any]], feature_set: str, model: str, sl: str) -> dict[str, Any]:
+    for row in slice_rows:
+        if row["feature_set"] == feature_set and row["model"] == model and row["slice"] == sl:
+            return row
+    raise KeyError((feature_set, model, sl))
+
+
 def _write_markdown(results: dict[str, Any], path: Path) -> None:
     rows = results["comparison"]
+    slice_rows = results["slice_comparison"]
     by_set = {fs: [r for r in rows if r["feature_set"] == fs] for fs in FEATURE_SETS}
-    selected = next(r for r in rows if r["feature_set"] == results["selected_feature_set"] and r["model"] == results["selected_model"])
-    base_best = max(by_set["baseline_5_features"], key=lambda r: (r["corrupted_p0_recall"], r["corrupted_macro_f1"]))
+    selected_fs = results["selected_feature_set"]
+    selected = next(
+        r for r in rows if r["feature_set"] == selected_fs and r["model"] == results["selected_model"]
+    )
+    balanced = results.get("balanced_alternative")
 
     lines = [
-        "# Phase 2 model results",
+        "# Phase 2 model results: Ablation A vs Ablation B",
         "",
-        "Generated by `train_model.py` (seed 42). Target: `urgency_id` (P0=0, P1=1, P2=2). Split: Phase 1 patient-grouped 80/20 (zero patient overlap); P0 threshold tuned on a patient-grouped 15% validation slice of train.",
+        "Generated by `train_model.py` (seed 42). Target: `urgency_id` (P0=0, P1=1, P2=2).",
         "",
-        "Two feature sets are compared with the same protocol:",
+        "## 1. Data split and protocol",
         "",
-        "- `baseline_5_features`: " + ", ".join(f"`{f}`" for f in REQUIRED_FEATURES) + " (ablation baseline).",
-        "- `with_encounter_class_observed`: the five features plus `encounter_class_observed` (one-hot). The field is observed at inference time. It is `unknown` on rows where processing lost the metadata, so those rows fall back to the five features.",
+        f"- Split: Phase 1 patient-grouped 80/20 (zero patient overlap): **{results['counts']['train_split_rows']:,} train rows / {results['counts']['train_split_patients']:,} patients** and **{results['counts']['test_rows']:,} test rows / {results['counts']['test_patients']:,} patients**.",
+        f"- Validation slice: patient-grouped 15% of train ({results['counts']['val_rows']:,} rows); model fit rows: {results['counts']['fit_rows']:,}.",
+        "- Ablation A (Metadata-Only Baseline): `vital_abnormality_score`, `record_age_hours`, `completeness_ratio`, `phi_field_count`, `payload_size_bytes`.",
+        "- Ablation B (+ `encounter_class_observed`): the five features plus the observed encounter class (one-hot). The field is observed at inference time. It equals `unknown` when processing lost the metadata, so there is no label leakage.",
+        "- Threshold objective: constraint `validation P0 recall >= 0.75`; then maximise validation P0 F1, validation macro-F1, validation P0 precision. Phase 1 injects failures only into the test split, so the validation slice has clean rows only; the recall constraint is applied to validation P0 recall.",
+        "- Slices: full test, clean test, corrupted test, and corrupted subtypes `masked_class`, `vital_dropout`, `stale`, `format_anomaly`.",
         "",
-        "## 1. Five-feature ablation baseline (corrupted test rows)",
+        f"Corrupted test rows: {results['counts']['corrupted_test_rows']:,} / {results['counts']['test_rows']:,} ({results['counts']['corrupted_share']:.2%}).",
         "",
-        *_feature_set_table(by_set["baseline_5_features"]),
+    ]
+
+    for fs in FEATURE_SETS:
+        fs_rows = by_set[fs]
+        lines += [
+            f"## 2.{FEATURE_SETS and list(FEATURE_SETS).index(fs) + 1} {ABLATION_LABELS[fs]} - corrupted test slice",
+            "",
+            *_corrupted_table(fs_rows),
+            "",
+        ]
+
+    lines += [
+        "## 3. Clean test slice and full test set (per-tier P / R / F1)",
         "",
-        f"Baseline best by the selection rule: `{base_best['model']}` - corrupted P0 recall {base_best['corrupted_p0_recall']:.3f}, corrupted P0 precision {base_best['corrupted_p0_precision']:.3f}, corrupted macro-F1 {base_best['corrupted_macro_f1']:.3f}, P0 PR-AUC {base_best['corrupted_p0_pr_auc']:.3f}.",
-        "",
-        "## 2. Ablation with `encounter_class_observed` (corrupted test rows)",
-        "",
-        *_feature_set_table(by_set["with_encounter_class_observed"]),
-        "",
-        "## 3. Clean test rows (macro-F1 and P0 metrics)",
-        "",
-        "| Feature set | Model | Clean P0 precision | Clean P0 recall | Clean P0 F1 | Clean macro-F1 |",
-        "|---|---|---|---|---|---|",
+        "| Ablation | Model | Clean P0 P/R/F1 | Clean P1 P/R/F1 | Clean P2 P/R/F1 | Clean macro-F1 | Clean P0 PR-AUC / Macro PR-AUC | Full P0 P/R/F1 | Full P1 P/R/F1 | Full P2 P/R/F1 | Full macro-F1 | Full P0 PR-AUC / Macro PR-AUC |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for fs in FEATURE_SETS:
         for row in by_set[fs]:
+            clean = _slice_lookup(slice_rows, fs, row["model"], "clean_test")
+            full = _slice_lookup(slice_rows, fs, row["model"], "full_test")
             lines.append(
-                f"| {fs} | {row['model']} | {row['clean_p0_precision']:.3f} | {row['clean_p0_recall']:.3f} | "
-                f"{row['clean_p0_f1']:.3f} | {row['clean_macro_f1']:.3f} |"
+                f"| {ABLATION_LABELS[fs]} | {row['model']} | {_triplet(clean, 'p0')} | {_triplet(clean, 'p1')} | "
+                f"{_triplet(clean, 'p2')} | {clean['macro_f1']:.3f} | {_ap_pair(clean)} | "
+                f"{_triplet(full, 'p0')} | {_triplet(full, 'p1')} | {_triplet(full, 'p2')} | "
+                f"{full['macro_f1']:.3f} | {_ap_pair(full)} |"
             )
+
+    lines += ["", "## 4. Corrupted-type breakdown", ""]
+    for fs in FEATURE_SETS:
+        lines += [f"### {ABLATION_LABELS[fs]}", ""]
+        for name, _ in CORRUPTION_SLICES:
+            lines += [f"**{name}**", "", *_slice_table(slice_rows, fs, name), ""]
+
     lines += [
+        "## 5. Selected model",
         "",
-        "## 4. Selected model",
+        f"**Selected model:** `{results['selected_model']}` with `{ABLATION_LABELS[selected_fs]}`.",
         "",
-        f"**Selected:** `{results['selected_model']}` with feature set `{results['selected_feature_set']}`.",
+        "Selection rule: highest P0 recall on corrupted test rows, then corrupted macro-F1, within Ablation B.",
         "",
-        "Selection rule: highest P0 recall on corrupted test rows, then corrupted macro-F1. The primary model is selected from the `with_encounter_class_observed` set; the five-feature run stays as the ablation baseline.",
-        "",
-        f"- Corrupted P0 recall: {selected['corrupted_p0_recall']:.3f} (five-feature baseline best: {base_best['corrupted_p0_recall']:.3f}; Phase 1 rule gap: 0.62).",
-        f"- Corrupted P0 precision: {selected['corrupted_p0_precision']:.3f} (baseline best: {base_best['corrupted_p0_precision']:.3f}).",
-        f"- Corrupted macro-F1: {selected['corrupted_macro_f1']:.3f} (baseline best: {base_best['corrupted_macro_f1']:.3f}).",
-        f"- Corrupted P0 PR-AUC: {selected['corrupted_p0_pr_auc']:.3f} (baseline best: {base_best['corrupted_p0_pr_auc']:.3f}).",
-        f"- P0 threshold: {selected['p0_threshold']:.2f}, chosen on validation by maximising the P0 F2 score (recall weighted twice as much as precision).",
-        "",
-        f"Corrupted test rows: {results['counts']['corrupted_test_rows']} / {results['counts']['test_rows']} "
-        f"({results['counts']['corrupted_share']:.2%}). Train rows: {results['counts']['train_rows']}. Validation rows: {results['counts']['val_rows']}.",
+        f"- Corrupted P0 recall: {selected['corrupted_test_p0_recall']:.3f} (Ablation A best: {results['ablation_a_best']['corrupted_test_p0_recall']:.3f}; Phase 1 rule gap: 0.62).",
+        f"- Corrupted P0 precision: {selected['corrupted_test_p0_precision']:.3f} (Ablation A best: {results['ablation_a_best']['corrupted_test_p0_precision']:.3f}).",
+        f"- Corrupted macro-F1: {selected['corrupted_test_macro_f1']:.3f} (Ablation A best: {results['ablation_a_best']['corrupted_test_macro_f1']:.3f}).",
+        f"- Corrupted P0 PR-AUC: {selected['corrupted_test_p0_pr_auc']:.3f} (Ablation A best: {results['ablation_a_best']['corrupted_test_p0_pr_auc']:.3f}).",
+        f"- P0 threshold: {selected['p0_threshold']:.2f} (validation constraint met: {selected['threshold_constraint_met']}).",
         "",
         "Feature importance of the selected model (mean drop in corrupted P0 recall when the base feature is shuffled):",
         "",
@@ -321,19 +420,39 @@ def _write_markdown(results: dict[str, Any], path: Path) -> None:
     ]
     for k, v in results["feature_importance"].items():
         lines.append(f"| `{k}` | {v:.4f} |")
+
+    if balanced:
+        b = balanced["metrics"]
+        lines += [
+            "",
+            f"**Precision-balanced alternative:** `{b['model']}` ({ABLATION_LABELS[balanced['feature_set']]}): "
+            f"corrupted P0 precision {b['corrupted_test_p0_precision']:.3f}, P0 recall {b['corrupted_test_p0_recall']:.3f}, "
+            f"P0 F1 {b['corrupted_test_p0_f1']:.3f}, macro-F1 {b['corrupted_test_macro_f1']:.3f}, "
+            f"P0 PR-AUC {b['corrupted_test_p0_pr_auc']:.3f} at threshold {b['p0_threshold']:.2f}.",
+            "",
+            "Balanced-alternative feature importance:",
+            "",
+            "| Feature | Importance |",
+            "|---|---|",
+        ]
+        for k, v in balanced["feature_importance"].items():
+            lines.append(f"| `{k}` | {v:.4f} |")
+
     lines += [
         "",
-        "## 5. Interpretation and limits",
+        "## 6. Interpretation and limits",
         "",
-        "- The five-feature baseline cannot separate P0 from P1 on metadata alone: vital score and payload size carry similar values for both tiers, so high P0 recall comes with very low P0 precision.",
-        "- Adding the observed `encounter_class_observed` lifts clean-row and non-masked corrupted-row classification clearly. P0 PR-AUC and per-class metrics show the ranking quality better than a single threshold point.",
-        "- On corrupted rows with `encounter_class_observed = unknown` (masked metadata), the model still relies on the five operational features. Corrupted P0 precision therefore stays below clean P0 precision for the recall-first model.",
-        "- Tree models (decision tree, random forest, XGBoost, LightGBM) give a precision-oriented operating point at lower corrupted P0 recall. The recall-first rule selects the high-recall model for the orchestrator; the per-class table shows the precision trade-off.",
+        "- Ablation A cannot separate P0 from P1 on metadata alone. P0 recall is high only with very low P0 precision.",
+        "- Ablation B lifts clean-row and non-masked corrupted-row classification clearly: P0 PR-AUC, macro-F1, and per-tier F1 all rise.",
+        "- Masked-metadata rows (`encounter_class_observed = unknown`) fall back to the five operational features. The subtype table shows the gap: models with the class feature have high P0 F1 on `vital_dropout`, `stale`, and `format_anomaly`, and weak P0 detection on `masked_class`.",
+        "- The selection rule keeps the high-recall model for the orchestrator. The precision-balanced alternative shows the other operating point; the full per-slice metrics are in `artifacts/metrics/model_comparison_by_slice.csv`.",
+        "- SHAP is not installed in this environment. Feature importance uses the deterministic permutation method (mean drop in corrupted P0 recall). The plot is `artifacts/plots/feature_importance.png`.",
         "",
         "Artifacts (gitignored): `artifacts/models/urgency_model.pkl`, `artifacts/models/model_metadata.json`, "
-        "`artifacts/metrics/model_comparison.csv`, `artifacts/plots/model_comparison.png`, `artifacts/plots/feature_importance.png`.",
+        "`artifacts/metrics/model_comparison.{csv,json}`, `artifacts/metrics/model_comparison_by_slice.{csv,json}`, "
+        "`artifacts/plots/model_comparison.png`, `artifacts/plots/feature_importance.png`, `artifacts/plots/feature_importance_balanced.png`.",
         "",
-        "Replay evaluation on the 3,000-message backlog: `docs/EVALUATION_RESULTS.md` (generated by `evaluate_recovery.py`).",
+        "Replay evaluation on the 3,000-message backlog: `docs/EXPERIMENT_RESULTS_PHASE2.md` (generated by `evaluate_recovery.py`).",
         "",
         "Reproduce: `python train_model.py --seed 42` then `python evaluate_recovery.py` (needs `output/processed/features_train.parquet`, `features_test.parquet`, `queue_backlog.jsonl`).",
         "",
@@ -365,10 +484,18 @@ def main(argv: list[str] | None = None) -> int:
     y_train_all = pd.to_numeric(train["urgency_id"]).astype(int).to_numpy()
     y_test_np = pd.to_numeric(test["urgency_id"]).astype(int).to_numpy()
     is_corrupted = test["is_corrupted"].astype(bool).to_numpy()
-    clean_mask = ~is_corrupted
-    y_cor, y_cln = y_test_np[is_corrupted], y_test_np[clean_mask]
+    corruption_type = test["corruption_type"].astype(str).to_numpy()
+
+    masks: dict[str, np.ndarray] = {
+        "full_test": np.ones(len(test), dtype=bool),
+        "clean_test": ~is_corrupted,
+        "corrupted_test": is_corrupted,
+    }
+    for name, value in CORRUPTION_SLICES:
+        masks[name] = is_corrupted & (corruption_type == value)
 
     comparison: list[dict[str, Any]] = []
+    slice_comparison: list[dict[str, Any]] = []
     fitted: dict[tuple[str, str], UrgencyModel] = {}
 
     for feature_set, features in FEATURE_SETS.items():
@@ -376,7 +503,6 @@ def main(argv: list[str] | None = None) -> int:
         X_test = encode_features(test, features)
         X_tr, y_tr = X_train.loc[~is_val], y_train_all[~is_val]
         X_val, y_val = X_train.loc[is_val], y_train_all[is_val]
-        X_cor, X_cln = X_test.loc[is_corrupted], X_test.loc[clean_mask]
 
         sw = _sample_weights(y_tr)
         models = _build_models(args.seed)
@@ -385,67 +511,121 @@ def main(argv: list[str] | None = None) -> int:
                 model.fit(X_tr, y_tr, sample_weight=sw)
             except TypeError:
                 model.fit(X_tr, y_tr)
-            thr, val_m = _tune_threshold(model, X_val, y_val)
+            thr, val_m, constraint_met = _tune_threshold(model, X_val, y_val)
             wrapper = UrgencyModel(model, features, p0_threshold=thr)
             fitted[(feature_set, name)] = wrapper
 
-            cor_pred = wrapper.predict(test.loc[is_corrupted])
-            cln_pred = wrapper.predict(test.loc[clean_mask])
-            cor_m = _metrics(y_cor, cor_pred)
-            cln_m = _metrics(y_cln, cln_pred)
-            cor_ap = _pr_auc(y_cor, wrapper.predict_proba(test.loc[is_corrupted]))
-            cln_ap = _pr_auc(y_cln, wrapper.predict_proba(test.loc[clean_mask]))
-
             row: dict[str, Any] = {
                 "feature_set": feature_set,
+                "ablation": ABLATION_LABELS[feature_set],
                 "n_base_features": len(features),
                 "n_model_features": len(model_columns(features)),
                 "model": name,
                 "p0_threshold": thr,
+                "threshold_constraint_met": bool(constraint_met),
+                "val_p0_recall": val_m.get("p0_recall"),
+                "val_p0_precision": val_m.get("p0_precision"),
+                "val_p0_f1": val_m.get("p0_f1"),
+                "val_macro_f1": val_m.get("macro_f1"),
             }
-            row.update({f"val_{k}": v for k, v in val_m.items() if k in {"p0_precision", "p0_recall", "macro_f1"}})
-            row.update({f"corrupted_{k}": v for k, v in cor_m.items()})
-            row.update({f"corrupted_{k}": v for k, v in cor_ap.items()})
-            row.update({f"clean_{k}": v for k, v in cln_m.items()})
-            row.update({f"clean_{k}": v for k, v in cln_ap.items()})
+            for sl in SLICE_NAMES:
+                mask = masks[sl]
+                X_sl = test.loc[mask]
+                y_sl = y_test_np[mask]
+                pred_sl = wrapper.predict(X_sl)
+                m_sl = _metrics(y_sl, pred_sl)
+                ap_sl = _pr_auc(y_sl, wrapper.predict_proba(X_sl))
+                slice_row = {
+                    "feature_set": feature_set,
+                    "ablation": ABLATION_LABELS[feature_set],
+                    "model": name,
+                    "p0_threshold": thr,
+                    "slice": sl,
+                    "n_rows": int(mask.sum()),
+                }
+                slice_row.update(m_sl)
+                slice_row.update(ap_sl)
+                slice_comparison.append(slice_row)
+                if sl in ("full_test", "clean_test", "corrupted_test"):
+                    for k, v in m_sl.items():
+                        row[f"{sl}_{k}"] = v
+                    row[f"{sl}_p0_pr_auc"] = ap_sl["p0_pr_auc"]
+                    row[f"{sl}_macro_pr_auc"] = ap_sl["macro_pr_auc"]
             comparison.append(row)
+            abbr = "A" if feature_set == ABLATION_A else "B"
             print(
-                f"[train] {feature_set:30s} {name:20s} corrupted P0 recall={cor_m['p0_recall']:.3f} "
-                f"P0 precision={cor_m['p0_precision']:.3f} macro-F1={cor_m['macro_f1']:.3f} "
-                f"P0 AP={cor_ap['p0_pr_auc']:.3f} | clean macro-F1={cln_m['macro_f1']:.3f} thr={thr:.2f}"
+                f"[train] Ablation {abbr} {name:20s} corrupted P0 recall="
+                f"{row['corrupted_test_p0_recall']:.3f} P0 precision={row['corrupted_test_p0_precision']:.3f} "
+                f"P0 F1={row['corrupted_test_p0_f1']:.3f} macro-F1={row['corrupted_test_macro_f1']:.3f} "
+                f"P0 AP={row['corrupted_test_p0_pr_auc']:.3f} | clean macro-F1={row['clean_test_macro_f1']:.3f} "
+                f"| full macro-F1={row['full_test_macro_f1']:.3f} thr={thr:.2f} constraint={constraint_met}"
             )
 
     comp_df = pd.DataFrame(comparison)
-    primary = comp_df[comp_df["feature_set"] == PRIMARY_FEATURE_SET].sort_values(
-        ["corrupted_p0_recall", "corrupted_macro_f1"], ascending=False
+    slice_df = pd.DataFrame(slice_comparison)
+
+    ablation_b = comp_df[comp_df["feature_set"] == ABLATION_B]
+    primary = ablation_b.sort_values(
+        ["corrupted_test_p0_recall", "corrupted_test_macro_f1"], ascending=False
     )
     selected_row = primary.iloc[0]
     selected_name = str(selected_row["model"])
-    selected = fitted[(PRIMARY_FEATURE_SET, selected_name)]
+    selected = fitted[(ABLATION_B, selected_name)]
 
-    X_cor_raw = test.loc[is_corrupted]
+    balanced_row = ablation_b.sort_values(
+        ["corrupted_test_p0_f1", "corrupted_test_macro_f1"], ascending=False
+    ).iloc[0]
+    balanced_name = str(balanced_row["model"])
+    balanced_model = fitted[(ABLATION_B, balanced_name)]
+
+    ablation_a = comp_df[comp_df["feature_set"] == ABLATION_A].sort_values(
+        ["corrupted_test_p0_recall", "corrupted_test_macro_f1"], ascending=False
+    )
+    ablation_a_best_row = ablation_a.iloc[0]
+
+    corrupted_mask = masks["corrupted_test"]
+    X_cor_raw = test.loc[corrupted_mask]
+    y_cor = y_test_np[corrupted_mask]
     importance = _p0_recall_drop_importance(selected, X_cor_raw, y_cor, args.seed)
     importance = dict(sorted(importance.items(), key=lambda kv: kv[1], reverse=True))
+    balanced_importance = _p0_recall_drop_importance(balanced_model, X_cor_raw, y_cor, args.seed)
+    balanced_importance = dict(sorted(balanced_importance.items(), key=lambda kv: kv[1], reverse=True))
 
     # ---- persist artifacts -------------------------------------------------
     model_path = selected.save(artifacts / "models" / "urgency_model.pkl")
     meta = {
         "model": selected_name,
-        "feature_set": PRIMARY_FEATURE_SET,
-        "features": list(FEATURE_SETS[PRIMARY_FEATURE_SET]),
-        "encoded_features": model_columns(FEATURE_SETS[PRIMARY_FEATURE_SET]),
+        "feature_set": ABLATION_B,
+        "ablation": ABLATION_LABELS[ABLATION_B],
+        "features": list(FEATURE_SETS[ABLATION_B]),
+        "encoded_features": model_columns(FEATURE_SETS[ABLATION_B]),
         "label": "urgency_id (P0=0, P1=1, P2=2)",
         "p0_threshold": float(selected.p0_threshold),
+        "threshold_objective": {
+            "constraint": f"validation P0 recall >= {MIN_VAL_P0_RECALL}",
+            "maximise": ["validation P0 F1", "validation macro-F1", "validation P0 precision"],
+            "constraint_met": bool(selected_row["threshold_constraint_met"]),
+            "note": "Phase 1 injects failures into test only; validation slice is clean.",
+        },
         "seed": args.seed,
-        "train_rows": int((~is_val).sum()),
+        "train_split_rows": int(len(train)),
+        "train_split_patients": int(train["patient_id"].nunique()),
+        "fit_rows": int((~is_val).sum()),
         "val_rows": int(is_val.sum()),
         "test_rows": int(len(y_test_np)),
-        "corrupted_test_rows": int(is_corrupted.sum()),
-        "train_patients": int(train["patient_id"].nunique()),
         "test_patients": int(test["patient_id"].nunique()),
+        "corrupted_test_rows": int(is_corrupted.sum()),
         "metrics": {
-            k: float(v) if isinstance(v, (int, float, np.floating)) else v
+            k: (float(v) if isinstance(v, (int, float, np.floating)) else v)
             for k, v in selected_row.to_dict().items()
+        },
+        "balanced_alternative": {
+            "model": balanced_name,
+            "p0_threshold": float(balanced_model.p0_threshold),
+            "metrics": {
+                k: (float(v) if isinstance(v, (int, float, np.floating)) else v)
+                for k, v in balanced_row.to_dict().items()
+            },
         },
         "feature_importance_corrupted_p0_recall_drop": importance,
     }
@@ -454,18 +634,42 @@ def main(argv: list[str] | None = None) -> int:
     (artifacts / "metrics" / "model_comparison.json").write_text(
         json.dumps(comp_df.to_dict(orient="records"), indent=2), encoding="utf-8"
     )
+    slice_df.to_csv(artifacts / "metrics" / "model_comparison_by_slice.csv", index=False)
+    (artifacts / "metrics" / "model_comparison_by_slice.json").write_text(
+        json.dumps(slice_df.to_dict(orient="records"), indent=2), encoding="utf-8"
+    )
     _plot_comparison(comp_df, artifacts / "plots" / "model_comparison.png")
-    _plot_importance(importance, artifacts / "plots" / "feature_importance.png", selected_name, PRIMARY_FEATURE_SET)
+    _plot_importance(
+        importance, artifacts / "plots" / "feature_importance.png", selected_name, ABLATION_B
+    )
+    if balanced_name != selected_name:
+        _plot_importance(
+            balanced_importance,
+            artifacts / "plots" / "feature_importance_balanced.png",
+            balanced_name,
+            ABLATION_B,
+        )
 
     results = {
         "selected_model": selected_name,
-        "selected_feature_set": PRIMARY_FEATURE_SET,
+        "selected_feature_set": ABLATION_B,
+        "balanced_alternative": {
+            "model": balanced_name,
+            "feature_set": ABLATION_B,
+            "metrics": balanced_row.to_dict(),
+            "feature_importance": balanced_importance,
+        },
+        "ablation_a_best": ablation_a_best_row.to_dict(),
         "comparison": comp_df.to_dict(orient="records"),
+        "slice_comparison": slice_df.to_dict(orient="records"),
         "feature_importance": importance,
         "counts": {
-            "train_rows": int((~is_val).sum()),
+            "train_split_rows": int(len(train)),
+            "train_split_patients": int(train["patient_id"].nunique()),
+            "fit_rows": int((~is_val).sum()),
             "val_rows": int(is_val.sum()),
             "test_rows": int(len(y_test_np)),
+            "test_patients": int(test["patient_id"].nunique()),
             "corrupted_test_rows": int(is_corrupted.sum()),
             "corrupted_share": round(float(is_corrupted.mean()), 4),
         },
@@ -474,32 +678,35 @@ def main(argv: list[str] | None = None) -> int:
     docs_dir.mkdir(exist_ok=True)
     _write_markdown(results, docs_dir / "MODEL_RESULTS.md")
 
-    base_row = comp_df[comp_df["feature_set"] == "baseline_5_features"].sort_values(
-        ["corrupted_p0_recall", "corrupted_macro_f1"], ascending=False
-    ).iloc[0]
     AuditLogger(actor=args.actor).log(
         action_type="train",
-        command_or_function="train_model.py --seed {seed}".format(seed=args.seed),
+        command_or_function="train_model.py --seed {seed} --actor {actor}".format(seed=args.seed, actor=args.actor or "default"),
         input_artifacts=[str(processed / "features_train.parquet"), str(processed / "features_test.parquet")],
         output_artifacts=[
             str(model_path),
             str(artifacts / "metrics" / "model_comparison.csv"),
+            str(artifacts / "metrics" / "model_comparison_by_slice.csv"),
             str(docs_dir / "MODEL_RESULTS.md"),
         ],
         row_counts_before_after=(
-            f"train={int((~is_val).sum())}; val={int(is_val.sum())}; test={len(y_test_np)}; corrupted_test={int(is_corrupted.sum())}"
+            f"train_split={len(train)}; fit={int((~is_val).sum())}; val={int(is_val.sum())}; "
+            f"test={len(y_test_np)}; corrupted_test={int(is_corrupted.sum())}"
         ),
         status="success",
         notes=(
-            f"feature_sets={list(FEATURE_SETS)}; selected={selected_name} ({PRIMARY_FEATURE_SET}); "
-            f"corrupted_p0_recall={float(selected_row['corrupted_p0_recall']):.3f}; "
-            f"corrupted_p0_precision={float(selected_row['corrupted_p0_precision']):.3f}; "
-            f"corrupted_macro_f1={float(selected_row['corrupted_macro_f1']):.3f}; "
-            f"baseline_best={base_row['model']} recall={float(base_row['corrupted_p0_recall']):.3f}; "
+            f"ablation_A_best={ablation_a_best_row['model']} recall={float(ablation_a_best_row['corrupted_test_p0_recall']):.3f} "
+            f"precision={float(ablation_a_best_row['corrupted_test_p0_precision']):.3f}; "
+            f"ablation_B_selected={selected_name} recall={float(selected_row['corrupted_test_p0_recall']):.3f} "
+            f"precision={float(selected_row['corrupted_test_p0_precision']):.3f} p0_f1={float(selected_row['corrupted_test_p0_f1']):.3f} "
+            f"macro_f1={float(selected_row['corrupted_test_macro_f1']):.3f} p0_pr_auc={float(selected_row['corrupted_test_p0_pr_auc']):.3f}; "
+            f"balanced_alt={balanced_name} precision={float(balanced_row['corrupted_test_p0_precision']):.3f} "
+            f"recall={float(balanced_row['corrupted_test_p0_recall']):.3f}; "
+            f"threshold_objective=val_p0_recall>={MIN_VAL_P0_RECALL},max_val_p0_f1; "
             f"p0_threshold={float(selected_row['p0_threshold']):.2f}"
         ),
     )
-    print(f"[train] selected={selected_name} ({PRIMARY_FEATURE_SET}) -> {model_path}")
+    print(f"[train] selected={selected_name} ({ABLATION_LABELS[ABLATION_B]}) -> {model_path}")
+    print(f"[train] balanced alternative={balanced_name}")
     print(f"[train] {docs_dir / 'MODEL_RESULTS.md'}")
     return 0
 

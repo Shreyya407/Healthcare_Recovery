@@ -48,6 +48,7 @@ EVALUATION_ONLY_FIELDS: frozenset[str] = frozenset(
         "urgency_label",
         "urgency_id",
         "urgency_reason",
+        "expected_failure_class",
         "split",
         "payload",
         "payload_text",
@@ -67,6 +68,11 @@ ROUTING_TOP_LEVEL_FIELDS: tuple[str, ...] = (
     "ingestion_lag_hours",
     "dependency_count",
     "deadline_utc",
+    # Per-message delivery policy attributes (used by injected policy tests).
+    "destination",
+    "iam_role",
+    "encryption",
+    "kms_key_id",
 )
 
 
@@ -209,13 +215,14 @@ def _message_features(msg: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _policy_request(msg: Mapping[str, Any], cfg: ReplayConfig) -> DataRequest:
+    """Build the policy request. Per-message delivery attributes override cfg."""
     return DataRequest(
         message_id=str(msg.get("message_id", "")),
         sensitivity_label=str(msg.get("sensitivity_label", "")),
-        destination=cfg.destination,
-        iam_role=cfg.iam_role,
-        encryption=cfg.encryption,
-        kms_key_id=cfg.kms_key_id,
+        destination=str(msg.get("destination", cfg.destination)),
+        iam_role=str(msg.get("iam_role", cfg.iam_role)),
+        encryption=str(msg.get("encryption", cfg.encryption)),
+        kms_key_id=msg.get("kms_key_id", cfg.kms_key_id),
         contains_direct_identifiers=bool(msg.get("contains_direct_identifiers", False)),
     )
 
@@ -281,6 +288,7 @@ def fifo_replay(
     messages: Iterable[Mapping[str, Any]],
     cfg: ReplayConfig | None = None,
     gate: PrivacyPolicyGate | None = None,
+    enforce_privacy: bool = True,
 ) -> tuple[list[DeliveryResult], ReplayMetrics]:
     """Baseline: consume in fifo_sequence order, no failure recovery."""
     cfg = cfg or ReplayConfig()
@@ -290,19 +298,20 @@ def fifo_replay(
     results: list[DeliveryResult] = []
     delivered_position = 0
     for msg in msgs:
-        policy = gate.evaluate(_policy_request(msg, cfg))
-        if policy.blocked:
-            results.append(
-                DeliveryResult(
-                    message_id=str(msg.get("message_id", "")),
-                    fifo_sequence=int(msg.get("fifo_sequence", 0)),
-                    outcome="blocked_privacy",
-                    delivered=False,
-                    policy_reasons=policy.reasons,
-                    policy_blocked=True,
+        if enforce_privacy:
+            policy = gate.evaluate(_policy_request(msg, cfg))
+            if policy.blocked:
+                results.append(
+                    DeliveryResult(
+                        message_id=str(msg.get("message_id", "")),
+                        fifo_sequence=int(msg.get("fifo_sequence", 0)),
+                        outcome="blocked_privacy",
+                        delivered=False,
+                        policy_reasons=policy.reasons,
+                        policy_blocked=True,
+                    )
                 )
-            )
-            continue
+                continue
         feats = _message_features(msg)
         schema_ok = str(feats.get("schema_valid", True)).strip().lower() not in {"false", "0", "no"}
         delivered_position += 1
@@ -327,6 +336,7 @@ def _priority_recovery_replay(
     strategy: str,
     priority: bool,
     recover: bool,
+    enforce_privacy: bool = True,
 ) -> tuple[list[DeliveryResult], ReplayMetrics]:
     """Shared engine for the three non-FIFO configurations.
 
@@ -344,8 +354,8 @@ def _priority_recovery_replay(
         mid = str(msg.get("message_id", ""))
         seq = int(msg.get("fifo_sequence", 0))
 
-        policy = gate.evaluate(_policy_request(msg, cfg))
-        if policy.blocked:
+        policy = gate.evaluate(_policy_request(msg, cfg)) if enforce_privacy else None
+        if policy is not None and policy.blocked:
             immediate[mid] = DeliveryResult(
                 message_id=mid,
                 fifo_sequence=seq,
@@ -421,12 +431,20 @@ def generic_self_healing_replay(
     messages: Iterable[Mapping[str, Any]],
     cfg: ReplayConfig | None = None,
     gate: PrivacyPolicyGate | None = None,
+    enforce_privacy: bool = True,
 ) -> tuple[list[DeliveryResult], ReplayMetrics]:
     """FIFO order with failure detection and automatic recovery; no priority."""
     cfg = cfg or ReplayConfig()
     gate = gate or PrivacyPolicyGate()
     return _priority_recovery_replay(
-        messages, cfg, gate, None, strategy="generic_self_healing", priority=False, recover=True
+        messages,
+        cfg,
+        gate,
+        None,
+        strategy="generic_self_healing",
+        priority=False,
+        recover=True,
+        enforce_privacy=enforce_privacy,
     )
 
 
@@ -435,12 +453,20 @@ def clinical_priority_only_replay(
     cfg: ReplayConfig | None = None,
     gate: PrivacyPolicyGate | None = None,
     urgency_fn: UrgencyFn | None = None,
+    enforce_privacy: bool = True,
 ) -> tuple[list[DeliveryResult], ReplayMetrics]:
     """Clinical priority ranking without failure recovery."""
     cfg = cfg or ReplayConfig()
     gate = gate or PrivacyPolicyGate()
     return _priority_recovery_replay(
-        messages, cfg, gate, urgency_fn, strategy="clinical_priority_only", priority=True, recover=False
+        messages,
+        cfg,
+        gate,
+        urgency_fn,
+        strategy="clinical_priority_only",
+        priority=True,
+        recover=False,
+        enforce_privacy=enforce_privacy,
     )
 
 
@@ -449,12 +475,20 @@ def ai_prioritized_replay(
     cfg: ReplayConfig | None = None,
     gate: PrivacyPolicyGate | None = None,
     urgency_fn: UrgencyFn | None = None,
+    enforce_privacy: bool = True,
 ) -> tuple[list[DeliveryResult], ReplayMetrics]:
     """Full path: hard privacy gate, detection, recovery, priority ranking."""
     cfg = cfg or ReplayConfig()
     gate = gate or PrivacyPolicyGate()
     return _priority_recovery_replay(
-        messages, cfg, gate, urgency_fn, strategy="ai_prioritized", priority=True, recover=True
+        messages,
+        cfg,
+        gate,
+        urgency_fn,
+        strategy="ai_prioritized",
+        priority=True,
+        recover=True,
+        enforce_privacy=enforce_privacy,
     )
 
 

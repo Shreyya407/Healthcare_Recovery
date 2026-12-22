@@ -28,9 +28,12 @@ REQUIRED_FEATURES: list[str] = [
 ENCOUNTER_CLASS_FEATURE = "encounter_class_observed"
 ABLATION_FEATURES: list[str] = REQUIRED_FEATURES + [ENCOUNTER_CLASS_FEATURE]
 
+ABLATION_A = "ablation_a_metadata_only"
+ABLATION_B = "ablation_b_encounter_class_observed"
+
 FEATURE_SETS: dict[str, list[str]] = {
-    "baseline_5_features": REQUIRED_FEATURES,
-    "with_encounter_class_observed": ABLATION_FEATURES,
+    ABLATION_A: REQUIRED_FEATURES,
+    ABLATION_B: ABLATION_FEATURES,
 }
 
 # Fixed, deterministic one-hot categories. Values outside this list map to
@@ -66,6 +69,7 @@ FORBIDDEN_FEATURES: set[str] = {
     "is_corrupted",
     "corruption_type",
     "simulated_failure_class",
+    "expected_failure_class",
     "in_research_subset",
     "payload_text",
 }
