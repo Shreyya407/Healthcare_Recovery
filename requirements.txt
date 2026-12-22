@@ -1,0 +1,7 @@
+# Core (required by build_dataset.py / verify_dataset.py)
+pandas>=2.0
+numpy>=1.24
+pyarrow>=14.0          # Parquet export
+
+# Optional: only for baseline ML models (not required by the data pipeline)
+scikit-learn>=1.3
