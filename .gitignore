@@ -1,0 +1,219 @@
+# =============================================================================
+# Healthcare_Recovery - .gitignore
+# Clinical-Urgency and Privacy-Aware Agentic AI Cloud Data Pipeline Orchestrator
+#
+# Rule: TRACK code, config templates, docs, .gitignore and the human-readable
+# ACTION_LOG.md. IGNORE generated data (real or synthetic PHI), binaries,
+# caches, local queues, secrets and machine-specific files.
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# 1. Raw / generated Synthea output (contains synthetic PHI - never commit)
+#    A tiny schema fixture, if ever needed, goes in fixtures/ and is re-included.
+# ---------------------------------------------------------------------------
+output/
+synthea_output/
+synthea/
+vendor/
+!vendor/.gitkeep
+*.jar
+!fixtures/*.jar
+
+# Generated data dumps anywhere in the tree
+*.csv
+*.csv.gz
+*.jsonl
+*.ndjson
+*.tsv
+*.parquet
+*.feather
+*.orc
+*.avro
+*.pkl
+*.joblib
+*.h5
+*.xlsx
+*.xls
+
+# Small, non-PHI schema/example fixtures are allowed
+!fixtures/schema_fixture_patients.csv
+!fixtures/schema_fixture_encounters.csv
+!fixtures/README.md
+
+# FHIR JSON / XML bundles from Synthea (payload realism sample)
+output/**/*.json
+fhir/**/*.json
+
+# ---------------------------------------------------------------------------
+# 2. PHI / PII key mappings and audit artifacts that must stay local
+# ---------------------------------------------------------------------------
+**/phi_key_map*.csv
+**/phi_mapping*.csv
+**/*phi*map*
+**/deidentification_salt*
+**/*.key
+secrets/
+.env
+.env.*
+
+# ---------------------------------------------------------------------------
+# 3. Logs, local queues, simulators, caches, DB files
+# ---------------------------------------------------------------------------
+logs/
+*.log
+tmp/
+temp/
+.tmp/
+local_queue/
+queue_backlog*/
+sqs_local/
+# Database files: local store, journals, dumps and on-disk engines.
+# None of these are tracked. Code and schema templates stay in Git.
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.db
+*.db3
+*.db-*
+*.s3db
+*.sl3
+*.duckdb
+*.duckdb.*
+*.realm
+*.mdb
+*.accdb
+*.dbf
+*.mdf
+*.ldf
+*.ndf
+*.frm
+*.ibd
+*.ib_logfile*
+*.edb
+*.lmdb
+*.rocksdb
+*.bson
+*.rdb
+*.aof
+*.dump
+*.pgdump
+*.pg_dump
+*.bak
+*.backup
+*.sql.gz
+*.sql.zip
+*.sqlite.gz
+*.db.gz
+*.db.zip
+# Database dumps and SQLite/Postgres/MySQL data directories
+*.sql
+# Schema and migration SQL are code (not local data). Keep them trackable.
+!migrations/
+!migrations/**
+!**/migrations/**
+!**/schema*.sql
+pgdata/
+postgres_data/
+mysql_data/
+var/lib/mysql/
+# Local test or dev database folders
+.DbStore/
+local_db/
+db_data/
+.dask/
+.cache/
+.pycache/
+__pycache__/
+*.py[cod]
+*$py.class
+.ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# NOTE on logs/action_audit_log.jsonl:
+#   It is IGNORED on purpose. It contains local absolute/relative paths, machine
+#   run ids and timestamps. The human-readable ACTION_LOG.md is TRACKED and
+#   regenerated from it. To share the JSONL/CSV with the team, attach it to the
+#   review mail or paste the summary table; do not commit it.
+
+# ---------------------------------------------------------------------------
+# 4. JVM / Maven / Gradle build artifacts (if Synthea is built from source)
+# ---------------------------------------------------------------------------
+target/
+.gradle/
+.gradletasknamecache
+*.class
+*.war
+*.ear
+*.iml
+.classpath
+.project
+.settings/
+.mvn/wrapper/maven-wrapper.jar
+
+# ---------------------------------------------------------------------------
+# 5. Python virtual environments and tooling
+# ---------------------------------------------------------------------------
+.venv/
+venv/
+env/
+ENV/
+.python-version
+pip-wheel-metadata/
+
+# ---------------------------------------------------------------------------
+# 6. Node (only if a dashboard/simulator UI is added later)
+# ---------------------------------------------------------------------------
+node_modules/
+.npm/
+*.tsbuildinfo
+
+# ---------------------------------------------------------------------------
+# 7. OS and IDE files
+# ---------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+.vscode/*
+!.vscode/settings.json.example
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+
+# ---------------------------------------------------------------------------
+# 8. Secrets and AWS credentials
+# ---------------------------------------------------------------------------
+.aws/
+credentials
+config.toml.bak
+*.pem
+*.ppk
+*.p12
+*.pfx
+*.jks
+aws_credentials*
+.envrc
+
+# ---------------------------------------------------------------------------
+# 9. Explicitly tracked (do not ignore) - documentation & templates
+# ---------------------------------------------------------------------------
+!README.md
+!ACTION_LOG.md
+!docs/
+!docs/**
+!config/synthea.properties.example
+!.gitignore
+!requirements.txt
+!*.py
+!pipeline/*.py

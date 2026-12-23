@@ -1,0 +1,57 @@
+# =============================================================================
+# synthea.properties.example  (TEMPLATE - copy or pass with -c)
+#
+# Version: keys verified against synthea-with-dependencies.jar
+#          (master-branch-latest, 2026 release, 197 MB).
+# Usage:
+#     java -jar vendor/synthea-with-dependencies.jar -c config/synthea.properties.example \
+#          -p 1000 -s 42 -r 20260101 <state> <city>
+# Command-line --config.<key>=<value> overrides this file (last one wins).
+#
+# NOTE: The seed (`-s`), reference date (`-r`), population (`-p`) and
+#       state/city are CLI arguments in Synthea, not properties. They are
+#       fixed here in run_synthea.py so every run is reproducible.
+# =============================================================================
+
+# --- Output root (run_synthea.py overrides this per run) --------------------
+exporter.baseDirectory = ./output/synthea_csv_p1000_s42
+
+# --- CSV exporter: PRIMARY format for pandas / ML workflows -----------------
+exporter.csv.export = true
+exporter.csv.append_mode = false
+exporter.csv.folder_per_run = false
+
+# Keep only tables used by the MVP. Excluding claims cuts ~90% of disk size
+# (claims_transactions.csv alone is ~8 MB per 25 patients).
+exporter.csv.excluded_files = patient_expenses.csv,claims.csv,claims_transactions.csv,payer_transitions.csv,supplies.csv
+
+# QALY/DALY/QOLS are patient-level survey rows with no ENCOUNTER link and no
+# clinical value for urgency labeling. Disable them to keep observations.csv
+# clinical.
+exporter.csv.include_quality_of_life_observations = false
+
+# --- FHIR JSON exporter: OFF for the main run --------------------------------
+# Use run_synthea.py --fhir-sample 25 for a small FHIR JSON sample instead of
+# writing thousands of JSON bundles.
+exporter.fhir.export = false
+exporter.hospital.fhir.export = false
+exporter.practitioner.fhir.export = false
+exporter.hospital.fhir_stu3.export = false
+exporter.hospital.fhir_dstu2.export = false
+exporter.practitioner.fhir_stu3.export = false
+exporter.practitioner.fhir_dstu2.export = false
+
+# --- Other exporters: OFF ----------------------------------------------------
+exporter.cpcds.export = false
+
+# --- Reproducibility helpers -------------------------------------------------
+# Fixed timestep (7 days, Synthea default) keeps event timing deterministic
+# for a given seed.
+generate.timestep = 604800000
+# Single-threaded is slower but guarantees identical output ordering across
+# machines. Set to -1 (all cores) for large 10k+ runs.
+generate.thread_pool_size = 1
+generate.middle_names = 0.80
+generate.append_numbers_to_person_names = true
+generate.only_alive_patients = false
+generate.only_dead_patients = false
