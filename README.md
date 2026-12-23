@@ -308,6 +308,22 @@ Result at seed 42: 22/22 checks pass. Re-applying the static rule to the **degra
 
 One-off learnability check (not part of the repo; scikit-learn `HistGradientBoostingClassifier` on `MODEL_FEATURE_COLUMNS`, class = `urgency_id`): clean test rows macro-F1 0.987 (accuracy 0.995); corrupted test rows only macro-F1 0.879, P0 recall 0.62. So the exported features are learnable and failure injection really degrades the P0 signal.
 
-## 10. Reproducibility note
+## 10. Phase 2 foundation (branch `feat/phase2-ml-recovery-orchestrator`)
+
+Phase 2 adds model training (`train_model.py`), failure detection (7 classes), deterministic priority scoring, a hard privacy policy gate, recovery plans, post-recovery verification, repeated-trial four-configuration evaluation, and CI (`pytest` + GitHub Actions). See `docs/PHASE2_ARCHITECTURE.md`, `docs/MODEL_RESULTS.md`, `docs/EXPERIMENT_RESULTS_PHASE2.md` and `docs/CONTRIBUTIONS.md`.
+
+- Model protocol: Ablation A (metadata-only baseline) vs Ablation B (+ observed `encounter_class_observed`), with per-tier precision/recall/F1 and PR-AUC on clean, corrupted, full and corruption-subtype slices. Threshold uses a validation constraint of P0 recall >= 0.75, then maximises P0 F1.
+- Replay configurations: FIFO baseline, generic self-healing, clinical-priority-only, and Proposed Framework. Only the Proposed Framework enforces the hard privacy gate. Routing never reads ground truth, benchmark truth or Phase 1 rule outputs.
+- Benchmark: 5 repeated trials on the 3,000-message backlog with all 7 failure classes and injected unauthorized-destination/unencrypted payloads.
+
+```bash
+python train_model.py --seed 42     # needs output/processed/features_*.parquet
+python evaluate_recovery.py --trials 5 --seed 42   # needs queue_backlog.jsonl + model artifact
+python -m pytest -q                 # unit tests, no data needed
+```
+
+Model artifacts, metrics and plots go to `artifacts/` (gitignored). The tracked summaries are `docs/MODEL_RESULTS.md`, `docs/EXPERIMENT_RESULTS_PHASE2.md`, `docs/EXPERIMENT_RESULTS_PHASE2.csv` and `docs/EXPERIMENT_RESULTS_PHASE2.jsonl`.
+
+## 11. Reproducibility note
 
 Synthea with a fixed jar, seed, reference date and `thread_pool_size=1` reproduces the same cohort scale; small +/- differences in generated row counts are possible (observed: 68,839 vs 68,840 encounters between two runs). All sampling in this repo uses SHA-256 ordering on `(purpose, seed, id)`, so given the same CSV input, `build_dataset.py` and `verify_dataset.py` reproduce the same split, noise set, research subset and queue batch on any OS.

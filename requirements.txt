@@ -3,5 +3,10 @@ pandas>=2.0
 numpy>=1.24
 pyarrow>=14.0          # Parquet export
 
-# Optional: only for baseline ML models (not required by the data pipeline)
+# Phase 2: model training, evaluation and tests
 scikit-learn>=1.3
+joblib>=1.3
+matplotlib>=3.7        # feature-importance / model-comparison plots
+xgboost>=2.0           # optional tree model (skipped if missing)
+lightgbm>=4.0          # optional tree model (skipped if missing)
+pytest>=8.0            # unit tests and CI
