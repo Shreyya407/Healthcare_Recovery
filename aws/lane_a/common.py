@@ -5,9 +5,9 @@ Lane A runs as four AWS Lambdas behind a Step Functions state machine:
     Ingest -> Validate -> Process -> Store
 
 Every handler uses the helpers in this module. Tests inject the in-memory S3
-and DynamoDB adapters, so every handler runs with no AWS credentials. The AWS
-adapters use boto3, which is imported only when the default adapters are built
-inside AWS Lambda.
+and DynamoDB adapters from ``aws.lane_a.memory_adapters``, so every handler
+runs with no AWS credentials. The AWS adapters in this module use boto3, which
+is imported only when the default adapters are built inside AWS Lambda.
 
 Rules shared with Phase 1 and Phase 2 live in ``pipeline.labeling``. This
 module calls those rules. It does not copy them.
@@ -381,38 +381,6 @@ def rejected_rows_bytes(
 # --------------------------------------------------------------------------- #
 # 6. S3 and DynamoDB adapters (in-memory for pytest, boto3 for Lambda)
 # --------------------------------------------------------------------------- #
-class InMemoryS3:
-    """In-memory S3 stand-in for local tests. No AWS credentials needed."""
-
-    def __init__(self, objects: Mapping[tuple[str, str], bytes] | None = None):
-        self.objects: dict[tuple[str, str], bytes] = dict(objects or {})
-        self.metadata: dict[tuple[str, str], dict[str, str]] = {}
-
-    def put_object(
-        self, bucket: str, key: str, body: bytes | str, metadata: Mapping[str, Any] | None = None
-    ) -> None:
-        if isinstance(body, str):
-            body = body.encode("utf-8")
-        self.objects[(bucket, key)] = bytes(body)
-        self.metadata[(bucket, key)] = {str(k): str(v) for k, v in (metadata or {}).items()}
-
-    def get_object(self, bucket: str, key: str) -> bytes:
-        try:
-            return self.objects[(bucket, key)]
-        except KeyError:
-            raise KeyError(f"s3://{bucket}/{key}") from None
-
-    def exists(self, bucket: str, key: str) -> bool:
-        return (bucket, key) in self.objects
-
-    def delete_object(self, bucket: str, key: str) -> None:
-        self.objects.pop((bucket, key), None)
-        self.metadata.pop((bucket, key), None)
-
-    def list_objects(self, bucket: str, prefix: str = "") -> list[str]:
-        return sorted(k for (b, k) in self.objects if b == bucket and k.startswith(prefix))
-
-
 class S3Storage:
     """Thin boto3 S3 adapter used in AWS Lambda."""
 
@@ -459,40 +427,6 @@ class S3Storage:
 
     def delete_object(self, bucket: str, key: str) -> None:  # pragma: no cover - requires AWS
         self.client.delete_object(Bucket=bucket, Key=key)
-
-
-class InMemoryDynamoDB:
-    """In-memory DynamoDB execution-state table for local tests."""
-
-    def __init__(self) -> None:
-        self.items: dict[str, dict[str, Any]] = {}
-
-    def _blank_item(self, execution_id: str) -> dict[str, Any]:
-        return {
-            "execution_id": execution_id,
-            "stage": "",
-            "status": "",
-            "record_count": 0,
-            "valid_count": 0,
-            "invalid_count": 0,
-            "failure_category": "",
-            "checksum": "",
-            "updated_at": "",
-        }
-
-    def put_state(self, execution_id: str, fields: Mapping[str, Any]) -> dict[str, Any]:
-        item = self.items.get(execution_id, self._blank_item(execution_id))
-        item = dict(item)
-        item.update(fields)
-        item["execution_id"] = execution_id
-        if not item.get("updated_at"):
-            item["updated_at"] = utc_now_iso()
-        self.items[execution_id] = item
-        return dict(item)
-
-    def get_state(self, execution_id: str) -> dict[str, Any] | None:
-        item = self.items.get(execution_id)
-        return dict(item) if item is not None else None
 
 
 class DynamoDBStateStore:

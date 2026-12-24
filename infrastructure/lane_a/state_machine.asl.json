@@ -138,7 +138,7 @@
             "S.$": "$.execution_id"
           }
         },
-        "UpdateExpression": "SET stage = :stage, #st = :status, failure_category = :fc, updated_at = :ts",
+        "UpdateExpression": "SET stage = :stage, #st = :status, failure_category = if_not_exists(failure_category, :fc), updated_at = :ts",
         "ExpressionAttributeNames": {
           "#st": "status"
         },
@@ -182,7 +182,7 @@
             "S.$": "$.execution_id"
           }
         },
-        "UpdateExpression": "SET stage = :stage, #st = :status, failure_category = :fc, updated_at = :ts",
+        "UpdateExpression": "SET stage = :stage, #st = :status, failure_category = if_not_exists(failure_category, :fc), updated_at = :ts",
         "ExpressionAttributeNames": {
           "#st": "status"
         },

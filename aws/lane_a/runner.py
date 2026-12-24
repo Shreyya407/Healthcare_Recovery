@@ -15,7 +15,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from aws.lane_a.common import InMemoryDynamoDB, InMemoryS3, LaneAError
+from aws.lane_a.common import LaneAError
+from aws.lane_a.memory_adapters import InMemoryDynamoDB, InMemoryS3
 from aws.lane_a.ingest_lambda import handle_ingest
 from aws.lane_a.process_lambda import handle_process
 from aws.lane_a.store_lambda import handle_store

@@ -10,12 +10,11 @@ import json
 from pathlib import Path
 
 from aws.lane_a.common import (
-    InMemoryDynamoDB,
-    InMemoryS3,
     PREFIX_BACKUP,
     PREFIX_INVALID,
     PREFIX_PROCESSED,
 )
+from aws.lane_a.memory_adapters import InMemoryDynamoDB, InMemoryS3
 from aws.lane_a.runner import run_pipeline
 
 ROOT = Path(__file__).resolve().parents[1]

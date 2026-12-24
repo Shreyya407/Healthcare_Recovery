@@ -6,7 +6,9 @@ Description: >
   bucket with input/, processed/, invalid/ and backup/ prefixes, one DynamoDB
   execution-state table (pay per request), four Python 3.12 Lambdas with
   least-privilege IAM policies, and one Standard Step Functions state machine.
-  This template is a target design; CI only runs pytest and never deploys it.
+  CodeUri points at build_code/, a clean staging folder made by
+  scripts/lane_a_build_stage.py before sam build. CI only runs pytest and
+  never deploys this template.
 
 Parameters:
   DeidSalt:
@@ -80,7 +82,7 @@ Resources:
     Properties:
       FunctionName: lane-a-ingest
       Description: Ingest one CSV/JSON batch from s3 input/ and record INGESTED.
-      CodeUri: ../../
+      CodeUri: build_code/
       Handler: aws.lane_a.ingest_lambda.lambda_handler
       Runtime: python3.12
       Timeout: 30
@@ -109,7 +111,7 @@ Resources:
     Properties:
       FunctionName: lane-a-validate
       Description: Validate schema/rules and quarantine invalid rows to s3 invalid/.
-      CodeUri: ../../
+      CodeUri: build_code/
       Handler: aws.lane_a.validate_lambda.lambda_handler
       Runtime: python3.12
       Timeout: 60
@@ -143,7 +145,7 @@ Resources:
     Properties:
       FunctionName: lane-a-process
       Description: Transform valid records, tag urgency/sensitivity, de-identify research.
-      CodeUri: ../../
+      CodeUri: build_code/
       Handler: aws.lane_a.process_lambda.lambda_handler
       Runtime: python3.12
       Timeout: 120
@@ -177,7 +179,7 @@ Resources:
     Properties:
       FunctionName: lane-a-store
       Description: Write processed/ and backup/ copies, verify checksum, mark COMPLETED.
-      CodeUri: ../../
+      CodeUri: build_code/
       Handler: aws.lane_a.store_lambda.lambda_handler
       Runtime: python3.12
       Timeout: 60

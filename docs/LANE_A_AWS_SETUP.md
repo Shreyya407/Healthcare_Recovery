@@ -32,9 +32,11 @@ template is `infrastructure/lane_a/template.yaml`.
 Urgency, sensitivity, PHI counting, age bands and keyed hashing come from
 `pipeline/labeling.py`. Lane A does not copy or change those rules.
 
-**Scope note:** The template and Lambdas are a target AWS design. GitHub
-Actions CI runs `pytest` on Python 3.11 and 3.12 only. CI is not CD and does
-not deploy to AWS. No live AWS deployment is claimed.
+**Scope note:** The template, Lambdas and smoke helper are built and tested
+locally. GitHub Actions CI runs `pytest` on Python 3.11 and 3.12 only. CI is
+not CD and does not deploy to AWS. On 24 December 2026 the live deploy was
+blocked by the AWS account plan (see section 7.5). No live AWS deployment is
+claimed.
 
 ## 2. Local tests (no AWS account, no boto3 calls)
 
@@ -165,49 +167,119 @@ Optional attributes: `batch_id`, `pipeline_type`, `input_bucket`, `input_key`,
   - Store: `s3:GetObject` and `s3:DeleteObject` on `processed/_staging/*`; `s3:PutObject` on `processed/*` and `backup/*`; DynamoDB update/get.
   - State machine role: invoke the four Lambdas; `dynamodb:UpdateItem` for the failure and quarantine states.
 
-## 7. Optional AWS deployment (not run by CI)
+## 7. AWS deployment workflow (manual, not run by CI)
 
-These commands are for a later manual demo or deployment. They were not run
-for this branch, and CI does not run them.
+These commands are manual. GitHub Actions CI runs `pytest` only and never
+deploys. No live stack exists at this time (see section 7.5).
 
 Prerequisites: AWS CLI v2, AWS SAM CLI, an AWS account, and local credentials
-from `aws configure` or SSO. Do not put credentials in the repo.
+from `aws configure` or SSO. Do not put credentials in the repo. If `sam` is
+not on PATH, use `python -m samcli` in place of `sam`.
+
+### 7.1 Build the clean Lambda source
+
+SAM build copies the whole CodeUri folder. The template points at
+`infrastructure/lane_a/build_code/`, a clean staging folder. It holds only the
+four handlers, `common.py` and the reused `pipeline/labeling.py`. The folder is
+ignored by Git. Local data (Synthea output, artifacts, logs, vendor jars, key
+maps) and the local-only `runner.py` and `memory_adapters.py` never go into a
+Lambda zip.
+
+```bash
+# From the repo root
+python scripts/lane_a_build_stage.py
+python -m samcli validate --lint -t infrastructure/lane_a/template.yaml
+python -m samcli build -t infrastructure/lane_a/template.yaml
+```
+
+`sam validate --lint` checks the template with cfn-lint. Each function folder
+under `.aws-sam/build/` holds only these 9 files:
+
+```
+aws/__init__.py
+aws/lane_a/__init__.py
+aws/lane_a/common.py
+aws/lane_a/ingest_lambda.py
+aws/lane_a/validate_lambda.py
+aws/lane_a/process_lambda.py
+aws/lane_a/store_lambda.py
+pipeline/__init__.py
+pipeline/labeling.py
+```
+
+### 7.2 Deploy
+
+Copy `infrastructure/lane_a/samconfig.toml.example` to
+`infrastructure/lane_a/samconfig.toml` (ignored by Git). Set your profile,
+region, stack name and a long random salt. Do not commit `samconfig.toml`,
+account IDs, ARNs or real salt values.
 
 ```bash
 cd infrastructure/lane_a
+python -m samcli build
+python -m samcli deploy --guided --stack-name healthcare-recovery-lane-a-dev
+```
 
-# 1. Optional local validation
-sam validate
+Or pass the values on the command line:
 
-# 2. Build the four Lambdas. CodeUri is the repo root so the shared
-#    pipeline/labeling.py rules ship with each Lambda.
-sam build
-
-# 3. Deploy. Enter a long random value when SAM asks for DeidSalt.
-sam deploy --guided --stack-name lane-a-pipeline
+```bash
+# From the repo root, after the two build steps in 7.1
+python -m samcli deploy \
+  -t infrastructure/lane_a/template.yaml \
+  --stack-name healthcare-recovery-lane-a-dev \
+  --profile <aws-profile> --region <region> \
+  --resolve-s3 --capabilities CAPABILITY_IAM \
+  --no-confirm-changeset \
+  --parameter-overrides DeidSalt="<long-random-secret>"
 ```
 
 The deploy prints these outputs: `LaneABucketName`,
-`LaneAExecutionsTableName`, `LaneAStateMachineArn`, and the four function
-names.
+`LaneAExecutionsTableName`, `LaneAStateMachineArn`, `LaneAStateMachineName`,
+and the four function names.
 
-Demo run (after deploy only):
+### 7.3 Live smoke test (8 scenarios)
+
+`scripts/lane_a_smoke_aws.py` reads the stack outputs, uploads 8 small
+synthetic batches, starts one Step Functions execution for each, waits for the
+end state, and checks S3 and DynamoDB. It prints a redacted summary (no
+account ID, ARN or bucket name) and saves the report to
+`logs/lane_a_smoke_report.json` (ignored by Git).
 
 ```bash
-# Upload a synthetic CSV batch to the input prefix
-aws s3 cp batch-001.csv s3://<LaneABucketName>/input/batch-001.csv
-
-# Start one execution
-aws stepfunctions start-execution \
-  --state-machine-arn <LaneAStateMachineArn> \
-  --input '{"execution_id":"exec-demo-001","batch_id":"batch-001","pipeline_type":"emergency","input_bucket":"<LaneABucketName>","input_key":"input/batch-001.csv"}'
-
-# Check the execution state row
-aws dynamodb get-item --table-name lane-a-executions \
-  --key '{"execution_id":{"S":"exec-demo-001"}}'
+python scripts/lane_a_smoke_aws.py \
+  --profile <aws-profile> --region <region> \
+  --stack-name healthcare-recovery-lane-a-dev
 ```
 
-To remove the stack later: `sam delete --stack-name lane-a-pipeline`.
+It exits 0 only when all 8 scenarios pass: valid `emergency`, `routine` and
+`research` batches reach `processed/` + `backup/` with DynamoDB `COMPLETED`;
+missing `patient_id`, unknown `pipeline_type`, bad date and duplicate record
+reach `invalid/` with DynamoDB `INVALID`; and an empty file ends `FAILED` at
+Ingest with `EMPTY_FILE`.
+
+### 7.4 Teardown
+
+```bash
+python -m samcli delete --stack-name healthcare-recovery-lane-a-dev \
+  --profile <aws-profile> --region <region>
+```
+
+### 7.5 Deployment status (24 December 2026)
+
+- `sam validate --lint` passed.
+- `sam build` passed. Each function folder held only the 9 staged files.
+- The deploy attempt in `ap-south-1` created the S3 bucket, the DynamoDB table
+  and the four IAM roles. Each Lambda `CreateFunction` call then failed with
+  `AccessDeniedException`. The stack went to `ROLLBACK_FAILED`.
+- Root cause: the AWS account is on the **Free account plan**. IAM simulation
+  shows `lambda:CreateFunction` allowed. A direct call with a fresh valid role
+  also failed with `AccessDeniedException`. A direct call in `us-east-2` failed
+  the same way. This is an account-level limit, not a template or code error.
+- The failed stack was deleted with `--retain-resources` for the four Lambda
+  resources. No Lane A stack, bucket, table or role remains in the account.
+- Next step: the account owner upgrades to a Paid plan in AWS Settings or
+  contacts AWS Support. Then run 7.2 and 7.3 again.
+- No live smoke test has passed yet. Do not claim a live AWS deployment.
 
 ## 8. How Lane A feeds into Lane B later
 
@@ -246,8 +318,12 @@ aws/lane_a/validate_lambda.py
 aws/lane_a/process_lambda.py
 aws/lane_a/store_lambda.py
 aws/lane_a/runner.py
+aws/lane_a/memory_adapters.py
 infrastructure/lane_a/state_machine.asl.json
 infrastructure/lane_a/template.yaml
+infrastructure/lane_a/samconfig.toml.example
+scripts/lane_a_build_stage.py
+scripts/lane_a_smoke_aws.py
 tests/test_lane_a.py
 docs/LANE_A_AWS_SETUP.md
 ```

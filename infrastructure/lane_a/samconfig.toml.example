@@ -1,0 +1,15 @@
+# Example AWS SAM deploy config for Lane A.
+# Copy this file to infrastructure/lane_a/samconfig.toml (ignored by Git),
+# then fill in your own stack name, region, profile and a long random salt.
+# Never commit samconfig.toml, account IDs, ARNs or real salt values.
+
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "healthcare-recovery-lane-a-dev"
+region = "ap-south-1"
+profile = "REPLACE-WITH-YOUR-AWS-PROFILE"
+resolve_s3 = true
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = false
+parameter_overrides = "DeidSalt=\"REPLACE-WITH-A-LONG-RANDOM-SECRET\""
