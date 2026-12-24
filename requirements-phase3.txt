@@ -1,0 +1,4 @@
+# Phase 3: AWS Cloud Integration dependencies (separate from Phase 1/2 CI)
+boto3>=1.34
+PyYAML>=6.0
+moto[s3,sqs,dynamodb,kms,cloudwatch]>=5.0

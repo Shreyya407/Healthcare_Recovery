@@ -1,0 +1,263 @@
+{
+  "Comment": "Phase 3 Healthcare_Recovery Autonomous Failure Recovery Orchestrator (Synthetic Data Only)",
+  "StartAt": "RunPrivacyCheck",
+  "States": {
+    "RunPrivacyCheck": {
+      "Type": "Task",
+      "Resource": "${PrivacyCheckFunctionArn}",
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "PrepareFailureQuarantine"
+        }
+      ],
+      "Next": "IsPrivacyAllowed"
+    },
+    "IsPrivacyAllowed": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.privacy_allowed",
+          "BooleanEquals": true,
+          "Next": "RunMLInferenceAndPriority"
+        }
+      ],
+      "Default": "PreparePrivacyBlockDispatch"
+    },
+    "PreparePrivacyBlockDispatch": {
+      "Type": "Pass",
+      "Result": false,
+      "ResultPath": "$.auto_recover",
+      "Next": "TagPrivacyViolationClass"
+    },
+    "TagPrivacyViolationClass": {
+      "Type": "Pass",
+      "Result": "privacy_violation",
+      "ResultPath": "$.failure_class",
+      "Next": "DispatchBlockedToDLQ"
+    },
+    "DispatchBlockedToDLQ": {
+      "Type": "Task",
+      "Resource": "${DispatcherFunctionArn}",
+      "TimeoutSeconds": 30,
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "PrepareFailureQuarantine"
+        }
+      ],
+      "Next": "SetQuarantineNoDupOperation"
+    },
+    "RunMLInferenceAndPriority": {
+      "Type": "Task",
+      "Resource": "${InferenceFunctionArn}",
+      "TimeoutSeconds": 60,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "PrepareFailureQuarantine"
+        }
+      ],
+      "Next": "RunFailureDetection"
+    },
+    "RunFailureDetection": {
+      "Type": "Task",
+      "Resource": "${DetectionFunctionArn}",
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "PrepareFailureQuarantine"
+        }
+      ],
+      "Next": "DispatchToPriorityQueue"
+    },
+    "DispatchToPriorityQueue": {
+      "Type": "Task",
+      "Resource": "${DispatcherFunctionArn}",
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "PrepareFailureQuarantine"
+        }
+      ],
+      "Next": "RouteAfterDetection"
+    },
+    "RouteAfterDetection": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.auto_recover",
+          "BooleanEquals": false,
+          "Next": "SetQuarantineNoDupOperation"
+        },
+        {
+          "Variable": "$.failure_class",
+          "IsPresent": true,
+          "Next": "CheckFailureClassNotNull"
+        }
+      ],
+      "Default": "SetDeliverOperation"
+    },
+    "CheckFailureClassNotNull": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.failure_class",
+          "IsNull": true,
+          "Next": "SetDeliverOperation"
+        }
+      ],
+      "Default": "ExecuteRecoveryFromS3"
+    },
+    "ExecuteRecoveryFromS3": {
+      "Type": "Task",
+      "Resource": "${RecoveryFunctionArn}",
+      "TimeoutSeconds": 60,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "PrepareFailureQuarantine"
+        }
+      ],
+      "Next": "SetMetricsOperation"
+    },
+    "SetDeliverOperation": {
+      "Type": "Pass",
+      "Result": "deliver",
+      "ResultPath": "$.operation",
+      "Next": "MarkDelivered"
+    },
+    "MarkDelivered": {
+      "Type": "Task",
+      "Resource": "${StatusFunctionArn}",
+      "TimeoutSeconds": 30,
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "PrepareFailureQuarantine"
+        }
+      ],
+      "Next": "SetMetricsOperation"
+    },
+    "SetQuarantineNoDupOperation": {
+      "Type": "Pass",
+      "Result": "quarantine",
+      "ResultPath": "$.operation",
+      "Next": "DisableDuplicateDLQ"
+    },
+    "DisableDuplicateDLQ": {
+      "Type": "Pass",
+      "Result": false,
+      "ResultPath": "$.send_to_dlq",
+      "Next": "QuarantineRecord"
+    },
+    "PrepareFailureQuarantine": {
+      "Type": "Pass",
+      "Result": "quarantine",
+      "ResultPath": "$.operation",
+      "Next": "EnableDLQAlert"
+    },
+    "EnableDLQAlert": {
+      "Type": "Pass",
+      "Result": true,
+      "ResultPath": "$.send_to_dlq",
+      "Next": "QuarantineRecord"
+    },
+    "QuarantineRecord": {
+      "Type": "Task",
+      "Resource": "${StatusFunctionArn}",
+      "TimeoutSeconds": 30,
+      "Next": "SetMetricsOperation"
+    },
+    "SetMetricsOperation": {
+      "Type": "Pass",
+      "Result": "record_metrics",
+      "ResultPath": "$.operation",
+      "Next": "UpdatePerformanceMetrics"
+    },
+    "UpdatePerformanceMetrics": {
+      "Type": "Task",
+      "Resource": "${StatusFunctionArn}",
+      "TimeoutSeconds": 30,
+      "Next": "WorkflowCompleted"
+    },
+    "WorkflowCompleted": {
+      "Type": "Succeed"
+    }
+  }
+}

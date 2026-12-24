@@ -200,9 +200,12 @@ $RECYCLE.BIN/
 *~
 
 # ---------------------------------------------------------------------------
-# 8. Secrets and AWS credentials
+# 8. Secrets, AWS credentials and SAM build artifacts
 # ---------------------------------------------------------------------------
 .aws/
+.aws-sam/
+infrastructure/phase3/build_code/
+infrastructure/phase3/samconfig.toml
 credentials
 config.toml.bak
 *.pem

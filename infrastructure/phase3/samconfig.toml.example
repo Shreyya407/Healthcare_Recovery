@@ -1,0 +1,13 @@
+version = 0.1
+
+# Copy to infrastructure/phase3/samconfig.toml (gitignored if customized) before deploying.
+# NEVER store AWS access keys, secret keys, or session tokens in this file.
+
+[default.deploy.parameters]
+stack_name = "hc-recovery-phase3-dev"
+region = "ap-south-1"
+confirm_changeset = true
+fail_on_empty_changeset = false
+resolve_s3 = true
+capabilities = "CAPABILITY_NAMED_IAM"
+parameter_overrides = "Environment=dev DataBucketPrefix=hc-recovery-synthetic LogRetentionDays=30 MaxRecoveryAttempts=3"

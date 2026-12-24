@@ -1,0 +1,887 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Healthcare_Recovery Phase 3 - AWS Cloud Integration (Synthetic Data Only).
+  Provisions a KMS customer-managed key, versioned KMS-encrypted S3 bucket
+  (original/, incoming/, recovered/, quarantined/, models/), SQS priority queues
+  (critical, urgent, standard) with dead-letter queue, three PAY_PER_REQUEST
+  KMS-encrypted DynamoDB tables (status, recovery attempts, metrics), six
+  least-privilege Python 3.12 Lambda functions, a Standard Step Functions state
+  machine, CloudWatch log groups, alarms and dashboard.
+  No credentials are embedded. Do NOT deploy without explicit approval.
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+    Description: Deployment environment suffix.
+  DataBucketPrefix:
+    Type: String
+    Default: hc-recovery-synthetic
+    Description: Prefix for the globally unique S3 bucket name.
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [7, 14, 30, 60, 90]
+    Description: CloudWatch Logs retention period in days.
+  CloudWatchNamespace:
+    Type: String
+    Default: HealthcareRecovery/Phase3
+    Description: Custom CloudWatch metrics namespace.
+  MaxRecoveryAttempts:
+    Type: Number
+    Default: 3
+    MinValue: 1
+    MaxValue: 5
+    Description: Maximum automatic recovery attempts per record.
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [x86_64]
+    Timeout: 60
+    MemorySize: 256
+    CodeUri: build_code/
+    Environment:
+      Variables:
+        HC_ENVIRONMENT: !Ref Environment
+        HC_DATA_BUCKET: !Ref DataBucket
+        HC_ORIGINAL_PREFIX: original
+        HC_INCOMING_PREFIX: incoming
+        HC_RECOVERED_PREFIX: recovered
+        HC_QUARANTINED_PREFIX: quarantined
+        HC_MODEL_PREFIX: models
+        HC_MODEL_KEY: models/urgency_model.pkl
+        HC_MODEL_JSON_KEY: models/urgency_model_weights.json
+        HC_SQS_CRITICAL_URL: !Ref CriticalQueue
+        HC_SQS_URGENT_URL: !Ref UrgentQueue
+        HC_SQS_STANDARD_URL: !Ref StandardQueue
+        HC_SQS_DLQ_URL: !Ref DeadLetterQueue
+        HC_DDB_STATUS_TABLE: !Ref RecordStatusTable
+        HC_DDB_ATTEMPTS_TABLE: !Ref RecoveryAttemptsTable
+        HC_DDB_METRICS_TABLE: !Ref PerformanceMetricsTable
+        HC_KMS_KEY_ID: !Ref HealthcareRecoveryKmsKey
+        HC_IAM_ROLE_NAME: clinical-recovery-agent
+        HC_REQUIRED_ENCRYPTION: AES-256-KMS
+        HC_ALLOWED_DESTINATION: internal_clinical
+        HC_CW_NAMESPACE: !Ref CloudWatchNamespace
+        HC_MAX_RECOVERY_ATTEMPTS: !Ref MaxRecoveryAttempts
+        HC_REQUIRE_SYNTHETIC_TAG: "true"
+
+Resources:
+  # ------------------------------------------------------------------------- #
+  # 1. Customer-Managed KMS Key (encryption at rest for S3, SQS, DDB, Logs)
+  # ------------------------------------------------------------------------- #
+  HealthcareRecoveryKmsKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: !Sub "CMK for Healthcare_Recovery Phase 3 (${Environment}) synthetic pipeline"
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowAccountRootAdministration
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: AllowSqsServiceUseOfKey
+            Effect: Allow
+            Principal:
+              Service: sqs.amazonaws.com
+            Action:
+              - kms:GenerateDataKey*
+              - kms:Decrypt
+              - kms:DescribeKey
+            Resource: "*"
+            Condition:
+              StringEquals:
+                "aws:SourceAccount": !Ref AWS::AccountId
+          - Sid: AllowCloudWatchLogsUseOfKey
+            Effect: Allow
+            Principal:
+              Service: !Sub "logs.${AWS::Region}.amazonaws.com"
+            Action:
+              - kms:Encrypt*
+              - kms:Decrypt*
+              - kms:ReEncrypt*
+              - kms:GenerateDataKey*
+              - kms:Describe*
+            Resource: "*"
+            Condition:
+              ArnLike:
+                "kms:EncryptionContext:aws:logs:arn": !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:*"
+
+  HealthcareRecoveryKmsAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub "alias/hc-recovery-phase3-${Environment}"
+      TargetKeyId: !Ref HealthcareRecoveryKmsKey
+
+  # ------------------------------------------------------------------------- #
+  # 2. Amazon S3 (original/, incoming/, recovered/, quarantined/, models/)
+  # ------------------------------------------------------------------------- #
+  DataBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "${DataBucketPrefix}-${Environment}-${AWS::AccountId}-${AWS::Region}"
+      VersioningConfiguration:
+        Status: Enabled
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !GetAtt HealthcareRecoveryKmsKey.Arn
+            BucketKeyEnabled: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+          - Id: ExpireNoncurrentVersionsAfter90Days
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 90
+
+  DataBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DataBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt DataBucket.Arn
+              - !Sub "${DataBucket.Arn}/*"
+            Condition:
+              Bool:
+                "aws:SecureTransport": "false"
+          - Sid: DenyUnencryptedObjectUploads
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:PutObject"
+            Resource: !Sub "${DataBucket.Arn}/*"
+            Condition:
+              StringNotEquals:
+                "s3:x-amz-server-side-encryption": "aws:kms"
+
+  # ------------------------------------------------------------------------- #
+  # 3. Amazon SQS Priority Queues + Dead-Letter Queue (KMS encrypted)
+  # ------------------------------------------------------------------------- #
+  DeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "hc-recovery-phase3-dlq-${Environment}"
+      KmsMasterKeyId: !Ref HealthcareRecoveryKmsKey
+      KmsDataKeyReusePeriodSeconds: 300
+      MessageRetentionPeriod: 1209600
+
+  CriticalQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "hc-recovery-phase3-critical-${Environment}"
+      VisibilityTimeout: 120
+      MessageRetentionPeriod: 345600
+      KmsMasterKeyId: !Ref HealthcareRecoveryKmsKey
+      KmsDataKeyReusePeriodSeconds: 300
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeadLetterQueue.Arn
+        maxReceiveCount: 3
+
+  UrgentQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "hc-recovery-phase3-urgent-${Environment}"
+      VisibilityTimeout: 180
+      MessageRetentionPeriod: 345600
+      KmsMasterKeyId: !Ref HealthcareRecoveryKmsKey
+      KmsDataKeyReusePeriodSeconds: 300
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeadLetterQueue.Arn
+        maxReceiveCount: 3
+
+  StandardQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "hc-recovery-phase3-standard-${Environment}"
+      VisibilityTimeout: 300
+      MessageRetentionPeriod: 345600
+      KmsMasterKeyId: !Ref HealthcareRecoveryKmsKey
+      KmsDataKeyReusePeriodSeconds: 300
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeadLetterQueue.Arn
+        maxReceiveCount: 3
+
+  PriorityQueuesTlsPolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref CriticalQueue
+        - !Ref UrgentQueue
+        - !Ref StandardQueue
+        - !Ref DeadLetterQueue
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "sqs:*"
+            Resource:
+              - !GetAtt CriticalQueue.Arn
+              - !GetAtt UrgentQueue.Arn
+              - !GetAtt StandardQueue.Arn
+              - !GetAtt DeadLetterQueue.Arn
+            Condition:
+              Bool:
+                "aws:SecureTransport": "false"
+
+  # ------------------------------------------------------------------------- #
+  # 4. Amazon DynamoDB Tables (PAY_PER_REQUEST, KMS SSE, PITR)
+  # ------------------------------------------------------------------------- #
+  RecordStatusTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub "hc-recovery-phase3-record-status-${Environment}"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: record_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: record_id
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+        KMSMasterKeyId: !GetAtt HealthcareRecoveryKmsKey.Arn
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  RecoveryAttemptsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub "hc-recovery-phase3-attempts-${Environment}"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: record_id
+          AttributeType: S
+        - AttributeName: attempt_number
+          AttributeType: N
+      KeySchema:
+        - AttributeName: record_id
+          KeyType: HASH
+        - AttributeName: attempt_number
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+        KMSMasterKeyId: !GetAtt HealthcareRecoveryKmsKey.Arn
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  PerformanceMetricsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub "hc-recovery-phase3-metrics-${Environment}"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: metric_scope
+          AttributeType: S
+        - AttributeName: metric_key
+          AttributeType: S
+      KeySchema:
+        - AttributeName: metric_scope
+          KeyType: HASH
+        - AttributeName: metric_key
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+        KMSMasterKeyId: !GetAtt HealthcareRecoveryKmsKey.Arn
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # ------------------------------------------------------------------------- #
+  # 5. CloudWatch Log Groups (KMS-encrypted, bounded retention)
+  # ------------------------------------------------------------------------- #
+  PrivacyLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/hc-recovery-phase3-privacy-${Environment}"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !GetAtt HealthcareRecoveryKmsKey.Arn
+
+  InferenceLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/hc-recovery-phase3-inference-${Environment}"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !GetAtt HealthcareRecoveryKmsKey.Arn
+
+  DetectionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/hc-recovery-phase3-detection-${Environment}"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !GetAtt HealthcareRecoveryKmsKey.Arn
+
+  DispatcherLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/hc-recovery-phase3-dispatcher-${Environment}"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !GetAtt HealthcareRecoveryKmsKey.Arn
+
+  RecoveryLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/hc-recovery-phase3-recovery-${Environment}"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !GetAtt HealthcareRecoveryKmsKey.Arn
+
+  StatusLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/hc-recovery-phase3-status-${Environment}"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !GetAtt HealthcareRecoveryKmsKey.Arn
+
+  StateMachineLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/vendedlogs/states/hc-recovery-phase3-${Environment}"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !GetAtt HealthcareRecoveryKmsKey.Arn
+
+  # ------------------------------------------------------------------------- #
+  # 6. Dedicated Least-Privilege IAM Execution Roles (one per Lambda)
+  # ------------------------------------------------------------------------- #
+  PrivacyCheckRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "hc-recovery-phase3-privacy-role-${Environment}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: PrivacyLeastPrivilege
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${PrivacyLogGroup.Arn}:*"
+              - Sid: UpdateStatusOnBlock
+                Effect: Allow
+                Action: [dynamodb:UpdateItem]
+                Resource: !GetAtt RecordStatusTable.Arn
+              - Sid: KmsEncryptDecrypt
+                Effect: Allow
+                Action: [kms:Decrypt, kms:GenerateDataKey]
+                Resource: !GetAtt HealthcareRecoveryKmsKey.Arn
+              - Sid: PutPrivacyMetrics
+                Effect: Allow
+                Action: [cloudwatch:PutMetricData]
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    "cloudwatch:namespace": !Ref CloudWatchNamespace
+
+  InferenceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "hc-recovery-phase3-inference-role-${Environment}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: InferenceLeastPrivilege
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${InferenceLogGroup.Arn}:*"
+              - Sid: ReadModelsOnly
+                Effect: Allow
+                Action: [s3:GetObject]
+                Resource: !Sub "${DataBucket.Arn}/models/*"
+              - Sid: UpdateRecordStatus
+                Effect: Allow
+                Action: [dynamodb:UpdateItem]
+                Resource: !GetAtt RecordStatusTable.Arn
+              - Sid: KmsDecryptOnly
+                Effect: Allow
+                Action: [kms:Decrypt, kms:GenerateDataKey]
+                Resource: !GetAtt HealthcareRecoveryKmsKey.Arn
+              - Sid: PutInferenceMetrics
+                Effect: Allow
+                Action: [cloudwatch:PutMetricData]
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    "cloudwatch:namespace": !Ref CloudWatchNamespace
+
+  DetectionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "hc-recovery-phase3-detection-role-${Environment}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: DetectionLeastPrivilege
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${DetectionLogGroup.Arn}:*"
+              - Sid: ReadIncomingOnly
+                Effect: Allow
+                Action: [s3:GetObject]
+                Resource: !Sub "${DataBucket.Arn}/incoming/*"
+              - Sid: UpdateRecordStatus
+                Effect: Allow
+                Action: [dynamodb:UpdateItem]
+                Resource: !GetAtt RecordStatusTable.Arn
+              - Sid: KmsUse
+                Effect: Allow
+                Action: [kms:Decrypt, kms:GenerateDataKey]
+                Resource: !GetAtt HealthcareRecoveryKmsKey.Arn
+              - Sid: PutDetectionMetrics
+                Effect: Allow
+                Action: [cloudwatch:PutMetricData]
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    "cloudwatch:namespace": !Ref CloudWatchNamespace
+
+  DispatcherRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "hc-recovery-phase3-dispatcher-role-${Environment}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: DispatcherLeastPrivilege
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${DispatcherLogGroup.Arn}:*"
+              - Sid: SendToPriorityQueuesAndDlq
+                Effect: Allow
+                Action: [sqs:SendMessage]
+                Resource:
+                  - !GetAtt CriticalQueue.Arn
+                  - !GetAtt UrgentQueue.Arn
+                  - !GetAtt StandardQueue.Arn
+                  - !GetAtt DeadLetterQueue.Arn
+              - Sid: UpdateRecordStatus
+                Effect: Allow
+                Action: [dynamodb:UpdateItem]
+                Resource: !GetAtt RecordStatusTable.Arn
+              - Sid: KmsUse
+                Effect: Allow
+                Action: [kms:Decrypt, kms:GenerateDataKey]
+                Resource: !GetAtt HealthcareRecoveryKmsKey.Arn
+              - Sid: PutDispatchMetrics
+                Effect: Allow
+                Action: [cloudwatch:PutMetricData]
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    "cloudwatch:namespace": !Ref CloudWatchNamespace
+
+  RecoveryRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "hc-recovery-phase3-recovery-role-${Environment}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: RecoveryLeastPrivilege
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${RecoveryLogGroup.Arn}:*"
+              - Sid: ReadOriginalAndIncomingImmutable
+                Effect: Allow
+                Action: [s3:GetObject]
+                Resource:
+                  - !Sub "${DataBucket.Arn}/original/*"
+                  - !Sub "${DataBucket.Arn}/incoming/*"
+              - Sid: WriteRecoveredOnly
+                Effect: Allow
+                Action: [s3:PutObject]
+                Resource: !Sub "${DataBucket.Arn}/recovered/*"
+              - Sid: ReadWriteStatusAndAttempts
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+                Resource: !GetAtt RecordStatusTable.Arn
+              - Sid: WriteAndQueryAttempts
+                Effect: Allow
+                Action: [dynamodb:PutItem, dynamodb:Query]
+                Resource: !GetAtt RecoveryAttemptsTable.Arn
+              - Sid: KmsUse
+                Effect: Allow
+                Action: [kms:Decrypt, kms:GenerateDataKey]
+                Resource: !GetAtt HealthcareRecoveryKmsKey.Arn
+              - Sid: PutRecoveryMetrics
+                Effect: Allow
+                Action: [cloudwatch:PutMetricData]
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    "cloudwatch:namespace": !Ref CloudWatchNamespace
+
+  StatusRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "hc-recovery-phase3-status-role-${Environment}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: StatusLeastPrivilege
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${StatusLogGroup.Arn}:*"
+              - Sid: WriteQuarantinedOnly
+                Effect: Allow
+                Action: [s3:PutObject]
+                Resource: !Sub "${DataBucket.Arn}/quarantined/*"
+              - Sid: SendSanitizedDlqOnly
+                Effect: Allow
+                Action: [sqs:SendMessage]
+                Resource: !GetAtt DeadLetterQueue.Arn
+              - Sid: StatusAndMetricsTables
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
+                Resource:
+                  - !GetAtt RecordStatusTable.Arn
+                  - !GetAtt PerformanceMetricsTable.Arn
+              - Sid: KmsUse
+                Effect: Allow
+                Action: [kms:Decrypt, kms:GenerateDataKey]
+                Resource: !GetAtt HealthcareRecoveryKmsKey.Arn
+              - Sid: PutStatusMetrics
+                Effect: Allow
+                Action: [cloudwatch:PutMetricData]
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    "cloudwatch:namespace": !Ref CloudWatchNamespace
+
+  # ------------------------------------------------------------------------- #
+  # 7. Six AWS Lambda Functions
+  # ------------------------------------------------------------------------- #
+  PrivacyCheckFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "hc-recovery-phase3-privacy-${Environment}"
+      Handler: cloud_pipeline.lambdas.privacy_handler.lambda_handler
+      Role: !GetAtt PrivacyCheckRole.Arn
+
+  InferenceFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "hc-recovery-phase3-inference-${Environment}"
+      Handler: cloud_pipeline.lambdas.inference_handler.lambda_handler
+      Role: !GetAtt InferenceRole.Arn
+      MemorySize: 512
+
+  DetectionFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "hc-recovery-phase3-detection-${Environment}"
+      Handler: cloud_pipeline.lambdas.detection_handler.lambda_handler
+      Role: !GetAtt DetectionRole.Arn
+
+  DispatcherFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "hc-recovery-phase3-dispatcher-${Environment}"
+      Handler: cloud_pipeline.lambdas.dispatcher_handler.lambda_handler
+      Role: !GetAtt DispatcherRole.Arn
+
+  RecoveryFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "hc-recovery-phase3-recovery-${Environment}"
+      Handler: cloud_pipeline.lambdas.recovery_handler.lambda_handler
+      Role: !GetAtt RecoveryRole.Arn
+
+  StatusFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "hc-recovery-phase3-status-${Environment}"
+      Handler: cloud_pipeline.lambdas.status_handler.lambda_handler
+      Role: !GetAtt StatusRole.Arn
+
+  # ------------------------------------------------------------------------- #
+  # 8. AWS Step Functions Standard Workflow
+  # ------------------------------------------------------------------------- #
+  StateMachineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "hc-recovery-phase3-sfn-role-${Environment}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: states.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: InvokePhase3LambdasOnly
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: InvokeSixFunctions
+                Effect: Allow
+                Action: [lambda:InvokeFunction]
+                Resource:
+                  - !GetAtt PrivacyCheckFunction.Arn
+                  - !GetAtt InferenceFunction.Arn
+                  - !GetAtt DetectionFunction.Arn
+                  - !GetAtt DispatcherFunction.Arn
+                  - !GetAtt RecoveryFunction.Arn
+                  - !GetAtt StatusFunction.Arn
+              - Sid: StateMachineLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogDelivery
+                  - logs:GetLogDelivery
+                  - logs:UpdateLogDelivery
+                  - logs:DeleteLogDelivery
+                  - logs:ListLogDeliveries
+                  - logs:PutResourcePolicy
+                  - logs:DescribeResourcePolicies
+                  - logs:DescribeLogGroups
+                Resource: "*"
+
+  RecoveryStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: !Sub "hc-recovery-phase3-orchestrator-${Environment}"
+      Type: STANDARD
+      Role: !GetAtt StateMachineRole.Arn
+      DefinitionUri: state_machine.asl.json
+      DefinitionSubstitutions:
+        PrivacyCheckFunctionArn: !GetAtt PrivacyCheckFunction.Arn
+        InferenceFunctionArn: !GetAtt InferenceFunction.Arn
+        DetectionFunctionArn: !GetAtt DetectionFunction.Arn
+        DispatcherFunctionArn: !GetAtt DispatcherFunction.Arn
+        RecoveryFunctionArn: !GetAtt RecoveryFunction.Arn
+        StatusFunctionArn: !GetAtt StatusFunction.Arn
+      Logging:
+        Level: ERROR
+        IncludeExecutionData: false
+        Destinations:
+          - CloudWatchLogsLogGroup:
+              LogGroupArn: !GetAtt StateMachineLogGroup.Arn
+
+  # ------------------------------------------------------------------------- #
+  # 9. CloudWatch Alarms & Dashboard
+  # ------------------------------------------------------------------------- #
+  DLQDepthAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "hc-recovery-phase3-dlq-depth-${Environment}"
+      AlarmDescription: Alerts when any sanitized message enters the Phase 3 DLQ.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt DeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  StateMachineFailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "hc-recovery-phase3-sfn-failed-${Environment}"
+      AlarmDescription: Alerts on any failed Step Functions execution.
+      Namespace: AWS/States
+      MetricName: ExecutionsFailed
+      Dimensions:
+        - Name: StateMachineArn
+          Value: !Ref RecoveryStateMachine
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  RecoveryLambdaErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "hc-recovery-phase3-recovery-errors-${Environment}"
+      AlarmDescription: Alerts on errors in the S3 recovery Lambda.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref RecoveryFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  PrivacyBlockedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "hc-recovery-phase3-privacy-blocked-${Environment}"
+      AlarmDescription: Alerts when the privacy policy gate blocks a request.
+      Namespace: !Ref CloudWatchNamespace
+      MetricName: PrivacyBlocked
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  ChecksumMismatchAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "hc-recovery-phase3-checksum-mismatch-${Environment}"
+      AlarmDescription: Alerts on any SHA-256 mismatch during S3 recovery.
+      Namespace: !Ref CloudWatchNamespace
+      MetricName: ChecksumMismatchCount
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  RecoveryDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub "hc-recovery-phase3-${Environment}"
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric",
+              "x": 0, "y": 0, "width": 12, "height": 6,
+              "properties": {
+                "title": "Priority Queue & DLQ Depth",
+                "region": "${AWS::Region}",
+                "metrics": [
+                  ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", "${CriticalQueue.QueueName}"],
+                  [".", ".", ".", "${UrgentQueue.QueueName}"],
+                  [".", ".", ".", "${StandardQueue.QueueName}"],
+                  [".", ".", ".", "${DeadLetterQueue.QueueName}"]
+                ],
+                "period": 60,
+                "stat": "Maximum"
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12, "y": 0, "width": 12, "height": 6,
+              "properties": {
+                "title": "Recovery & Privacy Outcomes",
+                "region": "${AWS::Region}",
+                "metrics": [
+                  ["${CloudWatchNamespace}", "RecordsRecovered"],
+                  [".", "RecordsDelivered"],
+                  [".", "RecordsQuarantined"],
+                  [".", "PrivacyBlocked"],
+                  [".", "ChecksumMismatchCount"]
+                ],
+                "period": 300,
+                "stat": "Sum"
+              }
+            }
+          ]
+        }
+
+Outputs:
+  KmsKeyArn:
+    Description: ARN of the KMS customer-managed key
+    Value: !GetAtt HealthcareRecoveryKmsKey.Arn
+  DataBucketName:
+    Description: Name of the versioned KMS-encrypted S3 bucket
+    Value: !Ref DataBucket
+  CriticalQueueUrl:
+    Value: !Ref CriticalQueue
+  UrgentQueueUrl:
+    Value: !Ref UrgentQueue
+  StandardQueueUrl:
+    Value: !Ref StandardQueue
+  DeadLetterQueueUrl:
+    Value: !Ref DeadLetterQueue
+  RecordStatusTableName:
+    Value: !Ref RecordStatusTable
+  RecoveryAttemptsTableName:
+    Value: !Ref RecoveryAttemptsTable
+  PerformanceMetricsTableName:
+    Value: !Ref PerformanceMetricsTable
+  StateMachineArn:
+    Value: !Ref RecoveryStateMachine
