@@ -162,7 +162,7 @@ Optional attributes: `batch_id`, `pipeline_type`, `input_bucket`, `input_key`,
   never logged.
 - Each Lambda has its own IAM role from the template. Policies allow only the
   needed action on the needed prefix or table:
-  - Ingest: `s3:GetObject` on `input/*`; DynamoDB update/get on the table.
+  - Ingest: `s3:GetObject` on `input/*`; `s3:ListBucket` on the bucket limited to the `input/*` prefix (so a missing input object returns `INPUT_NOT_FOUND`, not 403); DynamoDB update/get on the table.
   - Validate: `s3:GetObject` on `input/*`; `s3:PutObject` on `invalid/*`; DynamoDB update/get.
   - Process: `s3:GetObject` on `input/*`; `s3:PutObject` on `processed/*`; DynamoDB update/get.
   - Store: `s3:GetObject` on `processed/_staging/*` and `backup/*`; `s3:ListBucket` on the bucket limited to the `backup/*` prefix; `s3:DeleteObject` on `processed/_staging/*`; `s3:PutObject` on `processed/*` and `backup/*`; DynamoDB update/get.
@@ -299,6 +299,26 @@ Live lab deployment in `ap-south-1`, account ending `9809` (ID redacted):
   used for production or real patient data.
 - The stack is kept for the Review 1 demo. Run the teardown in 7.4 when it is
   no longer needed.
+
+### 7.6 Phase 2 recovery bridge (local runner)
+
+`integration/lane_a_bridge.py` connects the Phase 2 failure detector, urgency
+model, hard privacy gate and priority ranking to the live Lane A stack. It is
+a local script, not a Lambda. It starts metadata-only replays on
+`lane-a-pipeline` for allowed recoverable batches, writes dry-run plans for
+blocked or non-recoverable ones, and stores tracking items under the
+`recovery#<execution_id>` key so Lane A audit items stay unchanged. See
+`docs/PHASE2_LANE_A_INTEGRATION.md` for the mapping tables, gate rules,
+tracking schema and live smoke script.
+
+Live integration smoke result (24 December 2026, `ap-south-1`, account ending
+`9809`): 72 of 72 checks passed. The Ingest role now has `s3:ListBucket`
+limited to the `input/*` prefix (first run recorded `AccessDenied` instead of
+`INPUT_NOT_FOUND` for a missing input object). Six synthetic failures were
+classified, ranked by the Phase 2 model (`emergency` before `routine`),
+privacy-gated (4 blocked with dry-run plans, 2 metadata-only replays that
+ended `SUCCEEDED` with DynamoDB `COMPLETED`), and cleaned up. The stack stays
+up for the Review 1 demo.
 
 ## 8. How Lane A feeds into Lane B later
 

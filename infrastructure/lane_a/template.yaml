@@ -99,6 +99,15 @@ Resources:
               Action:
                 - s3:GetObject
               Resource: !Sub "${LaneABucket.Arn}/input/*"
+            - Sid: ListInputPrefixOnly
+              Effect: Allow
+              Action:
+                - s3:ListBucket
+              Resource: !GetAtt LaneABucket.Arn
+              Condition:
+                StringLikeIfExists:
+                  s3:prefix:
+                    - "input/*"
             - Sid: WriteExecutionState
               Effect: Allow
               Action:
