@@ -214,7 +214,28 @@ aws_credentials*
 .envrc
 
 # ---------------------------------------------------------------------------
-# 9. Explicitly tracked (do not ignore) - documentation & templates
+# 9. AWS SAM build/deploy state, local config and smoke-test payloads
+# ---------------------------------------------------------------------------
+.aws-sam/
+samconfig.toml
+**/samconfig.toml
+*.sam-packaged.yaml
+**/*.sam-packaged.yaml
+# Clean Lambda source staging written by scripts/lane_a_build_stage.py
+build_code/
+**/build_code/
+infrastructure/lane_a/build_code/
+# Live smoke-test dumps (generated payloads and reports)
+infrastructure/lane_a/smoke_payloads/
+scripts/smoke_payloads/
+lane_a_smoke_*.json
+lane_a_smoke_output*/
+lane_a_integration_*.json
+logs/lane_a_smoke_report.json
+logs/lane_a_integration_report.json
+
+# ---------------------------------------------------------------------------
+# 10. Explicitly tracked (do not ignore) - documentation & templates
 # ---------------------------------------------------------------------------
 !README.md
 !ACTION_LOG.md

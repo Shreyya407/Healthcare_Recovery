@@ -75,6 +75,16 @@ Phase 1 injection names map as: `processing` -> processing_error, `storage_depen
 
 Only the Proposed Framework enforces the gate. The other three configurations run without a privacy gate, so the benchmark can measure their privacy violations.
 
+## 5.1 Lane A integration bridge
+
+`integration/lane_a_bridge.py` connects the Phase 2 orchestrator to the live
+Lane A AWS pipeline (local runner, not a deployed Lambda). It reads failed
+Lane A executions, maps Lane A failure categories to the 7-class detector,
+scores urgency with the model (heuristic fallback), enforces the hard privacy
+gate before any replay, ranks by clinical priority, and writes separate
+`recovery#<execution_id>` tracking items. See
+`docs/PHASE2_LANE_A_INTEGRATION.md`.
+
 ## 6. Four-configuration repeated-trial evaluation
 
 | Configuration | Routing | Priority | Recovery | Privacy gate |

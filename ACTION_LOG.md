@@ -89,6 +89,22 @@ the matching `success` rows as each step executes.
 | 40 | 2026-12-22T23:13:50.695Z | run-20261222T231350-200cef | Shreya | manual_ci | Record Phase 2 benchmark evidence and GitHub Actions CI status |  | success | commit=680bd8c; phase2 CI run=https://github.com/Shreyya407/Healthcare_Recovery/actions/runs/51194445142 (3.1… |
 | 41 | 2026-12-23T04:22:23.539Z | run-20261223T042223-e5e92a | Shreya | manual_ci | Sync Phase 2 branch to main and record PR #2 CI evidence |  | success | PR #2 state=MERGED (mergedAt 2026-12-23T03:50:53Z, merge commit 1dd4eff); branch fast-forwarded/rebased to or… |
 | 42 | 2026-12-23T04:22:23.722Z | run-20261223T042223-6a8d1a | Prashil | manual_docs | Created Review 1 documentation pack under docs/review1/ |  | success | files=REVIEW1_CHECKLIST.md, DEMO_SCRIPT_20MIN.md, EXCEL_PASTE_TABLES.md; checklist covers backlog, sprint, da… |
+| 43 | 2026-12-24T06:48:30.302Z | run-20261224T064830-217924 | Prashil | implementation | Created branch feat/lane-a-aws-pipeline and implemented Lane A AWS pipeline (Step Functio… |  | success | Local in-memory S3/DynamoDB adapters; reuses pipeline/labeling.py rules; optional SAM template only, no AWS d… |
+| 44 | 2026-12-24T06:48:30.479Z | run-20261224T064830-91a1cc | Prashil | test | python -m pytest -q | 79 passed in 3.33s: 69 existing + 10 new Lane A tests | success | 8 core Lane A scenarios plus ASL JSON and template checks; no AWS credentials needed |
+| 45 | 2026-12-24T07:16:39.307Z | run-20261224T071639-2ef67e | Prashil | implementation | Lane A deploy prep: split memory adapters, add build staging and smoke helper |  | success | Build staging copies only handlers, common and pipeline/labeling.py; in-memory adapters and runner stay local… |
+| 46 | 2026-12-24T07:16:39.491Z | run-20261224T071639-2e4bc7 | Prashil | deployment_attempt | python -m samcli build; python -m samcli deploy -t infrastructure/lane_a/template.yaml --… |  | failed | S3 bucket, DynamoDB table and 4 IAM roles created; lambda:CreateFunction returned AccessDeniedException; acco… |
+| 47 | 2026-12-24T07:16:39.669Z | run-20261224T071639-99c863 | Prashil | test | python -m pytest -q; python -m samcli validate --lint -t infrastructure/lane_a/template.y… | 79 passed; template valid; build succeeded with 9 staged files per fu… | success | Live smoke test not run: Lambda create blocked by AWS Free plan account; scripts/lane_a_smoke_aws.py ready |
+| 48 | 2026-12-24T08:20:50.411Z | run-20261224T082050-df2220 | Prashil | deployment_live | sam deploy -t infrastructure/lane_a/template.yaml --stack-name healthcare-recovery-lane-a… | scenarios=8 | success | live lab deploy on new account ending 9809; account ID, ARNs and bucket suffix redacted; stack kept for Revie… |
+| 49 | 2026-12-24T08:20:50.591Z | run-20261224T082050-84f9f0 | Prashil | smoke_test | python scripts/lane_a_smoke_aws.py --profile default --region ap-south-1 --stack-name hea… | passed=5; failed=3 | failed | Store got 403 Forbidden on HeadObject of backup key; missing S3 ListBucket permission; fixed in template |
+| 50 | 2026-12-24T08:20:50.750Z | run-20261224T082050-a6bd56 | Prashil | implementation | infrastructure/lane_a/template.yaml Store IAM policy; scripts/lane_a_smoke_aws.py |  | success | live-only IAM fix; local tests could not see it; validate, build and deploy update passed |
+| 51 | 2026-12-24T08:20:50.895Z | run-20261224T082050-585c68 | Prashil | smoke_test | python scripts/lane_a_smoke_aws.py --profile default --region ap-south-1 --stack-name hea… | passed=8; failed=0 | success | synthetic data only; S3 processed/backup/invalid checked; DDB COMPLETED with checksum; staging cleaned; 4 CW … |
+| 52 | 2026-12-24T08:20:51.038Z | run-20261224T082051-eaf9c3 | Prashil | test | python -m pytest -q; python -m samcli validate --lint -t infrastructure/lane_a/template.y… | tests=79 | success | re-run before smoke retest; CI remains pytest only on 3.11 and 3.12, no CD |
+| 53 | 2026-12-24T08:43:16.090Z | run-20261224T084316-2cb2c5 | Prashil | manual_review | git status; pytest; gitignore check; aws sts get-caller-identity; stack and S3 check | tests=79 | success | hygiene gate passed; added build_code/ and report ignores; branch feat/phase2-lane-a-integration created |
+| 54 | 2026-12-24T08:43:16.201Z | run-20261224T084316-f71f1b | Prashil | implementation | integration/lane_a_bridge.py; integration/lane_a_aws.py; scripts/lane_a_integration_smoke… |  | success | local runner only; no CD; no payload reads; original Lane A audit items unchanged |
+| 55 | 2026-12-24T08:43:16.306Z | run-20261224T084316-22c880 | Prashil | test | python -m pytest -q | tests=90 | success | in-memory adapter; no AWS and no model artifact needed; heuristic fallback covered |
+| 56 | 2026-12-24T08:43:16.412Z | run-20261224T084316-a75411 | Prashil | smoke_test | python scripts/lane_a_integration_smoke.py --profile default --region ap-south-1 --stack-… | passed=54; failed=18 | failed | S3 returned 403 for missing object; Ingest role lacked s3:ListBucket; fixed in template limited to input/* |
+| 57 | 2026-12-24T08:43:16.523Z | run-20261224T084316-f9765f | Prashil | deployment_update | sam validate --lint; sam deploy -t infrastructure/lane_a/template.yaml --region ap-south-1 | scenarios=6 | success | live lab stack updated only; ARNs and account ID redacted; no CI workflow change |
+| 58 | 2026-12-24T08:43:16.631Z | run-20261224T084316-87418e | Prashil | smoke_test | python scripts/lane_a_integration_smoke.py --profile default --region ap-south-1 --stack-… | passed=72; failed=0; blocked=4; triggered=2 | success | emergency ranked before routine; cleanup removed 21 S3 objects and 14 DDB items; stack kept up |
 
 ## Summary table (paste-ready for the Excel experiment log)
 
@@ -137,6 +153,22 @@ the matching `success` rows as each step executes.
 | manual_ci | Shreya | success | 2026-12-22T23:13:50.695Z | commit=680bd8c; phase2 CI run=https://github.com/Shreyya407/Healthcare_Recovery/actions/runs/51194445142 (3.11+3.12 suc… |
 | manual_ci | Shreya | success | 2026-12-23T04:22:23.539Z | PR #2 state=MERGED (mergedAt 2026-12-23T03:50:53Z, merge commit 1dd4eff); branch fast-forwarded/rebased to origin/main,… |
 | manual_docs | Prashil | success | 2026-12-23T04:22:23.722Z | files=REVIEW1_CHECKLIST.md, DEMO_SCRIPT_20MIN.md, EXCEL_PASTE_TABLES.md; checklist covers backlog, sprint, daily scrum … |
+| implementation | Prashil | success | 2026-12-24T06:48:30.302Z | aws/lane_a/common.py; aws/lane_a/ingest_lambda.py; aws/lane_a/validate_lambda.py; aws/lane_a/process_lambda.py; aws/lan… |
+| test | Prashil | success | 2026-12-24T06:48:30.479Z | 79 passed in 3.33s: 69 existing + 10 new Lane A tests |
+| implementation | Prashil | success | 2026-12-24T07:16:39.307Z | aws/lane_a/memory_adapters.py; infrastructure/lane_a/samconfig.toml.example; scripts/lane_a_build_stage.py; scripts/lan… |
+| deployment_attempt | Prashil | failed | 2026-12-24T07:16:39.491Z | failed stack healthcare-recovery-lane-a-dev rolled back and deleted; no Lane A resources remain |
+| test | Prashil | success | 2026-12-24T07:16:39.669Z | 79 passed; template valid; build succeeded with 9 staged files per function |
+| deployment_live | Prashil | success | 2026-12-24T08:20:50.411Z | scenarios=8 |
+| smoke_test | Prashil | failed | 2026-12-24T08:20:50.591Z | passed=5; failed=3 |
+| implementation | Prashil | success | 2026-12-24T08:20:50.750Z | Store role allows s3:GetObject on backup/* and s3:ListBucket limited to backup/* prefix; smoke report Decimal fix |
+| smoke_test | Prashil | success | 2026-12-24T08:20:50.895Z | passed=8; failed=0 |
+| test | Prashil | success | 2026-12-24T08:20:51.038Z | tests=79 |
+| manual_review | Prashil | success | 2026-12-24T08:43:16.090Z | tests=79 |
+| implementation | Prashil | success | 2026-12-24T08:43:16.201Z | bridge: 7-class detection, model urgency, hard privacy gate, priority rank, recovery# tracking, metadata-only replay |
+| test | Prashil | success | 2026-12-24T08:43:16.306Z | tests=90 |
+| smoke_test | Prashil | failed | 2026-12-24T08:43:16.412Z | passed=54; failed=18 |
+| deployment_update | Prashil | success | 2026-12-24T08:43:16.523Z | scenarios=6 |
+| smoke_test | Prashil | success | 2026-12-24T08:43:16.631Z | passed=72; failed=0; blocked=4; triggered=2 |
 
 ### Runs recorded
 
@@ -163,5 +195,21 @@ the matching `success` rows as each step executes.
 | run-20261222T231350-200cef | 1 |
 | run-20261223T042223-e5e92a | 1 |
 | run-20261223T042223-6a8d1a | 1 |
+| run-20261224T064830-217924 | 1 |
+| run-20261224T064830-91a1cc | 1 |
+| run-20261224T071639-2ef67e | 1 |
+| run-20261224T071639-2e4bc7 | 1 |
+| run-20261224T071639-99c863 | 1 |
+| run-20261224T082050-df2220 | 1 |
+| run-20261224T082050-84f9f0 | 1 |
+| run-20261224T082050-a6bd56 | 1 |
+| run-20261224T082050-585c68 | 1 |
+| run-20261224T082051-eaf9c3 | 1 |
+| run-20261224T084316-2cb2c5 | 1 |
+| run-20261224T084316-f71f1b | 1 |
+| run-20261224T084316-22c880 | 1 |
+| run-20261224T084316-a75411 | 1 |
+| run-20261224T084316-f9765f | 1 |
+| run-20261224T084316-87418e | 1 |
 
-_Generated by `pipeline/audit.py` on 2026-12-23T04:22:23.733Z (42 records)._
+_Generated by `pipeline/audit.py` on 2026-12-24T08:43:16.761Z (58 records)._

@@ -1,0 +1,301 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Lane A main healthcare data pipeline for the Clinical-Urgency and
+  Privacy-Aware Agentic AI Cloud Data Pipeline Orchestrator. One encrypted S3
+  bucket with input/, processed/, invalid/ and backup/ prefixes, one DynamoDB
+  execution-state table (pay per request), four Python 3.12 Lambdas with
+  least-privilege IAM policies, and one Standard Step Functions state machine.
+  CodeUri points at build_code/, a clean staging folder made by
+  scripts/lane_a_build_stage.py before sam build. CI only runs pytest and
+  never deploys this template.
+
+Parameters:
+  DeidSalt:
+    Type: String
+    NoEcho: true
+    Default: REPLACE-WITH-A-LONG-RANDOM-SECRET
+    Description: >
+      HMAC salt for research de-identification (LANE_A_DEID_SALT). Use a long
+      random value for real PHI. The default is for synthetic data only.
+
+Resources:
+  # ----------------------------------------------------------------------- #
+  # 1. Single S3 bucket; logical prefixes: input/, processed/, invalid/, backup/
+  # ----------------------------------------------------------------------- #
+  LaneABucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "lane-a-healthcare-${AWS::AccountId}-${AWS::Region}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+
+  LaneABucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref LaneABucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt LaneABucket.Arn
+              - !Sub "${LaneABucket.Arn}/*"
+            Condition:
+              Bool:
+                "aws:SecureTransport": "false"
+
+  # ----------------------------------------------------------------------- #
+  # 2. DynamoDB execution-state table (pay per request)
+  # ----------------------------------------------------------------------- #
+  LaneAExecutionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: lane-a-executions
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: execution_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: execution_id
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
+
+  # ----------------------------------------------------------------------- #
+  # 3. Four Lambdas with least-privilege IAM policies
+  # ----------------------------------------------------------------------- #
+  IngestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: lane-a-ingest
+      Description: Ingest one CSV/JSON batch from s3 input/ and record INGESTED.
+      CodeUri: build_code/
+      Handler: aws.lane_a.ingest_lambda.lambda_handler
+      Runtime: python3.12
+      Timeout: 30
+      MemorySize: 256
+      Environment:
+        Variables:
+          LANE_A_TABLE_NAME: !Ref LaneAExecutionsTable
+          LANE_A_BUCKET: !Ref LaneABucket
+          LANE_A_DEID_SALT: !Ref DeidSalt
+      Policies:
+        - Statement:
+            - Sid: ReadInputOnly
+              Effect: Allow
+              Action:
+                - s3:GetObject
+              Resource: !Sub "${LaneABucket.Arn}/input/*"
+            - Sid: ListInputPrefixOnly
+              Effect: Allow
+              Action:
+                - s3:ListBucket
+              Resource: !GetAtt LaneABucket.Arn
+              Condition:
+                StringLikeIfExists:
+                  s3:prefix:
+                    - "input/*"
+            - Sid: WriteExecutionState
+              Effect: Allow
+              Action:
+                - dynamodb:UpdateItem
+                - dynamodb:GetItem
+              Resource: !GetAtt LaneAExecutionsTable.Arn
+
+  ValidateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: lane-a-validate
+      Description: Validate schema/rules and quarantine invalid rows to s3 invalid/.
+      CodeUri: build_code/
+      Handler: aws.lane_a.validate_lambda.lambda_handler
+      Runtime: python3.12
+      Timeout: 60
+      MemorySize: 512
+      Environment:
+        Variables:
+          LANE_A_TABLE_NAME: !Ref LaneAExecutionsTable
+          LANE_A_BUCKET: !Ref LaneABucket
+          LANE_A_DEID_SALT: !Ref DeidSalt
+      Policies:
+        - Statement:
+            - Sid: ReadInputOnly
+              Effect: Allow
+              Action:
+                - s3:GetObject
+              Resource: !Sub "${LaneABucket.Arn}/input/*"
+            - Sid: WriteQuarantineOnly
+              Effect: Allow
+              Action:
+                - s3:PutObject
+              Resource: !Sub "${LaneABucket.Arn}/invalid/*"
+            - Sid: WriteExecutionState
+              Effect: Allow
+              Action:
+                - dynamodb:UpdateItem
+                - dynamodb:GetItem
+              Resource: !GetAtt LaneAExecutionsTable.Arn
+
+  ProcessFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: lane-a-process
+      Description: Transform valid records, tag urgency/sensitivity, de-identify research.
+      CodeUri: build_code/
+      Handler: aws.lane_a.process_lambda.lambda_handler
+      Runtime: python3.12
+      Timeout: 120
+      MemorySize: 512
+      Environment:
+        Variables:
+          LANE_A_TABLE_NAME: !Ref LaneAExecutionsTable
+          LANE_A_BUCKET: !Ref LaneABucket
+          LANE_A_DEID_SALT: !Ref DeidSalt
+      Policies:
+        - Statement:
+            - Sid: ReadInputOnly
+              Effect: Allow
+              Action:
+                - s3:GetObject
+              Resource: !Sub "${LaneABucket.Arn}/input/*"
+            - Sid: WriteProcessedOnly
+              Effect: Allow
+              Action:
+                - s3:PutObject
+              Resource: !Sub "${LaneABucket.Arn}/processed/*"
+            - Sid: WriteExecutionState
+              Effect: Allow
+              Action:
+                - dynamodb:UpdateItem
+                - dynamodb:GetItem
+              Resource: !GetAtt LaneAExecutionsTable.Arn
+
+  StoreFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: lane-a-store
+      Description: Write processed/ and backup/ copies, verify checksum, mark COMPLETED.
+      CodeUri: build_code/
+      Handler: aws.lane_a.store_lambda.lambda_handler
+      Runtime: python3.12
+      Timeout: 60
+      MemorySize: 256
+      Environment:
+        Variables:
+          LANE_A_TABLE_NAME: !Ref LaneAExecutionsTable
+          LANE_A_BUCKET: !Ref LaneABucket
+          LANE_A_DEID_SALT: !Ref DeidSalt
+      Policies:
+        - Statement:
+            - Sid: ReadStagingAndBackupOnly
+              Effect: Allow
+              Action:
+                - s3:GetObject
+              Resource:
+                - !Sub "${LaneABucket.Arn}/processed/_staging/*"
+                - !Sub "${LaneABucket.Arn}/backup/*"
+            - Sid: ListBackupPrefixOnly
+              Effect: Allow
+              Action:
+                - s3:ListBucket
+              Resource: !GetAtt LaneABucket.Arn
+              Condition:
+                StringLikeIfExists:
+                  s3:prefix:
+                    - "backup/*"
+            - Sid: WriteProcessedAndBackupOnly
+              Effect: Allow
+              Action:
+                - s3:PutObject
+              Resource:
+                - !Sub "${LaneABucket.Arn}/processed/*"
+                - !Sub "${LaneABucket.Arn}/backup/*"
+            - Sid: CleanupStagingOnly
+              Effect: Allow
+              Action:
+                - s3:DeleteObject
+              Resource: !Sub "${LaneABucket.Arn}/processed/_staging/*"
+            - Sid: WriteExecutionState
+              Effect: Allow
+              Action:
+                - dynamodb:UpdateItem
+                - dynamodb:GetItem
+              Resource: !GetAtt LaneAExecutionsTable.Arn
+
+  # ----------------------------------------------------------------------- #
+  # 4. Step Functions state machine
+  # ----------------------------------------------------------------------- #
+  LaneAStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: lane-a-pipeline
+      Type: STANDARD
+      DefinitionUri: state_machine.asl.json
+      DefinitionSubstitutions:
+        IngestFunctionArn: !GetAtt IngestFunction.Arn
+        ValidateFunctionArn: !GetAtt ValidateFunction.Arn
+        ProcessFunctionArn: !GetAtt ProcessFunction.Arn
+        StoreFunctionArn: !GetAtt StoreFunction.Arn
+        ExecutionsTableName: !Ref LaneAExecutionsTable
+      Policies:
+        - Statement:
+            - Sid: InvokeLaneALambdas
+              Effect: Allow
+              Action:
+                - lambda:InvokeFunction
+              Resource:
+                - !GetAtt IngestFunction.Arn
+                - !GetAtt ValidateFunction.Arn
+                - !GetAtt ProcessFunction.Arn
+                - !GetAtt StoreFunction.Arn
+            - Sid: RecordFailureState
+              Effect: Allow
+              Action:
+                - dynamodb:UpdateItem
+              Resource: !GetAtt LaneAExecutionsTable.Arn
+
+Outputs:
+  LaneABucketName:
+    Description: S3 bucket with input/, processed/, invalid/ and backup/ prefixes.
+    Value: !Ref LaneABucket
+
+  LaneAExecutionsTableName:
+    Description: DynamoDB execution-state table (partition key execution_id).
+    Value: !Ref LaneAExecutionsTable
+
+  LaneAStateMachineArn:
+    Description: Step Functions state machine for Lane A.
+    Value: !Ref LaneAStateMachine
+
+  LaneAStateMachineName:
+    Description: Step Functions state machine name.
+    Value: !GetAtt LaneAStateMachine.Name
+
+  IngestFunctionName:
+    Description: Ingest Lambda function name.
+    Value: !Ref IngestFunction
+
+  ValidateFunctionName:
+    Description: Validate Lambda function name.
+    Value: !Ref ValidateFunction
+
+  ProcessFunctionName:
+    Description: Process Lambda function name.
+    Value: !Ref ProcessFunction
+
+  StoreFunctionName:
+    Description: Store Lambda function name.
+    Value: !Ref StoreFunction
