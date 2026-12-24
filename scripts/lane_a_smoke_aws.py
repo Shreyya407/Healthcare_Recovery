@@ -24,6 +24,7 @@ import secrets
 import sys
 import time
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -227,7 +228,13 @@ def _scenarios() -> list[dict[str, Any]]:
 
 def _to_plain(item: dict[str, Any]) -> dict[str, Any]:
     deser = TypeDeserializer()
-    return {key: deser.deserialize(value) for key, value in item.items()}
+    plain: dict[str, Any] = {}
+    for key, value in item.items():
+        val = deser.deserialize(value)
+        if isinstance(val, Decimal):
+            val = int(val) if val == val.to_integral_value() else float(val)
+        plain[key] = val
+    return plain
 
 
 def _wait_execution(sfn: Any, arn: str, timeout: int) -> dict[str, Any]:

@@ -34,9 +34,10 @@ Urgency, sensitivity, PHI counting, age bands and keyed hashing come from
 
 **Scope note:** The template, Lambdas and smoke helper are built and tested
 locally. GitHub Actions CI runs `pytest` on Python 3.11 and 3.12 only. CI is
-not CD and does not deploy to AWS. On 24 December 2026 the live deploy was
-blocked by the AWS account plan (see section 7.5). No live AWS deployment is
-claimed.
+not CD and does not deploy to AWS. On 24 December 2026 the stack was deployed
+to a lab AWS account in `ap-south-1` and all 8 live smoke scenarios passed
+with synthetic data only (see section 7.5). This is lab validation:
+RRL 3-4, TRL 2 toward the TRL 4 target. No real patient data is used.
 
 ## 2. Local tests (no AWS account, no boto3 calls)
 
@@ -164,13 +165,13 @@ Optional attributes: `batch_id`, `pipeline_type`, `input_bucket`, `input_key`,
   - Ingest: `s3:GetObject` on `input/*`; DynamoDB update/get on the table.
   - Validate: `s3:GetObject` on `input/*`; `s3:PutObject` on `invalid/*`; DynamoDB update/get.
   - Process: `s3:GetObject` on `input/*`; `s3:PutObject` on `processed/*`; DynamoDB update/get.
-  - Store: `s3:GetObject` and `s3:DeleteObject` on `processed/_staging/*`; `s3:PutObject` on `processed/*` and `backup/*`; DynamoDB update/get.
+  - Store: `s3:GetObject` on `processed/_staging/*` and `backup/*`; `s3:ListBucket` on the bucket limited to the `backup/*` prefix; `s3:DeleteObject` on `processed/_staging/*`; `s3:PutObject` on `processed/*` and `backup/*`; DynamoDB update/get.
   - State machine role: invoke the four Lambdas; `dynamodb:UpdateItem` for the failure and quarantine states.
 
 ## 7. AWS deployment workflow (manual, not run by CI)
 
 These commands are manual. GitHub Actions CI runs `pytest` only and never
-deploys. No live stack exists at this time (see section 7.5).
+deploys. A live lab stack ran on 24 December 2026 (see section 7.5).
 
 Prerequisites: AWS CLI v2, AWS SAM CLI, an AWS account, and local credentials
 from `aws configure` or SSO. Do not put credentials in the repo. If `sam` is
@@ -266,20 +267,38 @@ python -m samcli delete --stack-name healthcare-recovery-lane-a-dev \
 
 ### 7.5 Deployment status (24 December 2026)
 
-- `sam validate --lint` passed.
-- `sam build` passed. Each function folder held only the 9 staged files.
-- The deploy attempt in `ap-south-1` created the S3 bucket, the DynamoDB table
-  and the four IAM roles. Each Lambda `CreateFunction` call then failed with
-  `AccessDeniedException`. The stack went to `ROLLBACK_FAILED`.
-- Root cause: the AWS account is on the **Free account plan**. IAM simulation
-  shows `lambda:CreateFunction` allowed. A direct call with a fresh valid role
-  also failed with `AccessDeniedException`. A direct call in `us-east-2` failed
-  the same way. This is an account-level limit, not a template or code error.
-- The failed stack was deleted with `--retain-resources` for the four Lambda
-  resources. No Lane A stack, bucket, table or role remains in the account.
-- Next step: the account owner upgrades to a Paid plan in AWS Settings or
-  contacts AWS Support. Then run 7.2 and 7.3 again.
-- No live smoke test has passed yet. Do not claim a live AWS deployment.
+Live lab deployment in `ap-south-1`, account ending `9809` (ID redacted):
+
+- Stack `healthcare-recovery-lane-a-dev`: `UPDATE_COMPLETE`.
+- `sam validate --lint` passed. `sam build` passed with 9 staged files per
+  function.
+- Outputs (redacted): S3 bucket `lane-a-healthcare-************-ap-south-1`,
+  DynamoDB table `lane-a-executions`, state machine `lane-a-pipeline`, and
+  Lambdas `lane-a-ingest`, `lane-a-validate`, `lane-a-process`,
+  `lane-a-store`.
+- Live smoke test: 8 of 8 scenarios passed with synthetic data.
+  - `emergency`, `routine` and `research`: Step Functions `SUCCEEDED`,
+    DynamoDB `COMPLETED`, copies in `processed/` and `backup/`, staging
+    removed.
+  - Missing `patient_id`, unknown `pipeline_type`, bad date and duplicate
+    record: Step Functions `FAILED`, DynamoDB `INVALID`, expected
+    `failure_category`, quarantine files in `invalid/`.
+  - Empty file: Step Functions `FAILED`, DynamoDB `FAILED`, `EMPTY_FILE`.
+- Sample execution `exec-smoke-...-1-...` ran Ingest, Validate, Process and
+  Store, then ended `SUCCEEDED`. Its DynamoDB item had `stage=store`,
+  `status=COMPLETED`, 2 valid records and a 64-character SHA-256 checksum.
+  All four CloudWatch log groups `/aws/lambda/lane-a-*` exist.
+- First live smoke run passed 5 of 8. The three valid batches failed at Store
+  with `403 Forbidden` on `HeadObject`. Cause: S3 returns 403 for a missing
+  key when the role lacks `s3:ListBucket`. Fix: the Store role now allows
+  `s3:GetObject` on `backup/*` and `s3:ListBucket` limited to the `backup/*`
+  prefix. The smoke script also converts DynamoDB `Decimal` values before
+  JSON output.
+- The earlier Free-plan account attempt failed with `AccessDeniedException`
+  on `lambda:CreateFunction`. That stack was deleted. The new account is not
+  used for production or real patient data.
+- The stack is kept for the Review 1 demo. Run the teardown in 7.4 when it is
+  no longer needed.
 
 ## 8. How Lane A feeds into Lane B later
 

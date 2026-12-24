@@ -191,11 +191,22 @@ Resources:
           LANE_A_DEID_SALT: !Ref DeidSalt
       Policies:
         - Statement:
-            - Sid: ReadStagingOnly
+            - Sid: ReadStagingAndBackupOnly
               Effect: Allow
               Action:
                 - s3:GetObject
-              Resource: !Sub "${LaneABucket.Arn}/processed/_staging/*"
+              Resource:
+                - !Sub "${LaneABucket.Arn}/processed/_staging/*"
+                - !Sub "${LaneABucket.Arn}/backup/*"
+            - Sid: ListBackupPrefixOnly
+              Effect: Allow
+              Action:
+                - s3:ListBucket
+              Resource: !GetAtt LaneABucket.Arn
+              Condition:
+                StringLikeIfExists:
+                  s3:prefix:
+                    - "backup/*"
             - Sid: WriteProcessedAndBackupOnly
               Effect: Allow
               Action:
