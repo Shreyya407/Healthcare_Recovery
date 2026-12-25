@@ -93,6 +93,7 @@ QUEUE_CSV_COLUMNS: list[str] = [
     "phi_field_count",
     "vital_abnormality_score",
     "record_age_hours",
+    "ingestion_lag_hours",
     "completeness_ratio",
     "payload_size_bytes",
     "schema_valid",

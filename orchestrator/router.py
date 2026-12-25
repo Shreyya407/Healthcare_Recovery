@@ -208,7 +208,7 @@ def load_model_urgency_fn(model_path: str | Path | None = None) -> UrgencyFn:
 
 def _message_features(msg: Mapping[str, Any]) -> dict[str, Any]:
     feats = dict(msg.get("features") or {})
-    for key in ("schema_valid", "completeness_ratio"):
+    for key in ("schema_valid", "completeness_ratio", "ingestion_lag_hours"):
         if key not in feats and key in msg:
             feats[key] = msg[key]
     return feats

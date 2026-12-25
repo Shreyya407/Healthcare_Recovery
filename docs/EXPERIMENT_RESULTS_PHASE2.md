@@ -44,6 +44,9 @@ Workload: Phase 1 queue backlog (3000 messages; 72 base corrupted rows). Benchma
 | Privacy blocked | 0 | 0 | 0 | 35 |
 | Privacy violations | 35 | 15 | 15 | 0 |
 | Detected failure messages / total | 0.0% | 100.0% | 100.0% | 100.0% |
+| Stale-timestamp corruptions (total) | 18 | 18 | 18 | 18 |
+| Stale rows with ingestion_lag_hours > 24 h | 18 | 18 | 18 | 18 |
+| Stale rows detected as ingestion failure | 0 | 18 | 18 | 18 |
 | Recovery attempts total | 0 | 219 | 0 | 219 |
 | Processing steps total | 3000 | 3219 | 3000 | 3219 |
 | Processing steps per message | 1.000 | 1.073 | 1.000 | 1.073 |
@@ -71,7 +74,7 @@ Failure-class totals: network interruption = 20, storage failure = 21, ingestion
 - **Privacy violations**: delivered records that the privacy gate denies. Must be 0 for the Proposed Framework.
 - **Resource use proxy**: processing steps = delivered/processed messages + recovery attempts; retries per message = recovery attempts / messages. Resource budget is identical for all configurations: per-action retry limit from `recovery.plans.MAX_ATTEMPTS_BY_ACTION` (max 3 attempts).
 - Timing model: fixed service time 0.05 min per message with +/-20% per-trial jitter; recovery adds a per-record delay (retry_with_backoff=3 min, replay_from_ingestion=2 min, replay_from_raw_source=2 min, refetch_from_store=2 min, retry_dependency=3 min) and does not block the queue.
-- Failure detection uses observed telemetry only. The benchmark adds `ingestion_lag_hours` telemetry for stale arrivals, plus `delivery_error`, `dependency_error`, and `privacy_breach` signals for the remaining failure classes.
+- Failure detection uses observed telemetry only. Phase 1 `build_queue_backlog` exports `ingestion_lag_hours` for every queue message: 1.00-6.99 h for normal arrivals and 48-167 h for the 18 stale-timestamp rows. The benchmark keeps that field and fills it only for older backlogs without it. `ingestion_lag_hours` is detection telemetry only and is on the model forbidden-feature list, so it never reaches urgency predictions. The benchmark adds `delivery_error`, `dependency_error`, and `privacy_breach` signals for the remaining failure classes.
 
 ## 6. Notes and limits
 

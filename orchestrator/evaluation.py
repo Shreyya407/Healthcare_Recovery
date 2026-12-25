@@ -30,7 +30,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 import numpy as np
 
-from detection.catalog import FAILURE_SPECS
+from detection.catalog import FAILURE_SPECS, INGESTION_LAG_THRESHOLD_HOURS
 from orchestrator.benchmark import FAILURE_CLASS_ORDER
 from orchestrator.router import (
     ReplayConfig,
@@ -98,6 +98,15 @@ def _gate_request(msg: Mapping[str, Any], cfg: ReplayConfig) -> DataRequest:
 
 def _gate_blocks(msg: Mapping[str, Any], cfg: ReplayConfig, gate: PrivacyPolicyGate) -> bool:
     return gate.evaluate(_gate_request(msg, cfg)).blocked
+
+
+def _lag_over_threshold(msg: Mapping[str, Any]) -> bool:
+    """True when observed ingestion-lag telemetry is over the 24 h threshold."""
+    try:
+        lag = float((msg.get("features") or {}).get("ingestion_lag_hours"))
+    except (TypeError, ValueError):
+        return False
+    return lag > INGESTION_LAG_THRESHOLD_HOURS
 
 
 def _payload_checksum_ok(msg: Mapping[str, Any]) -> bool:
@@ -278,6 +287,12 @@ def evaluate_benchmark(
     base_corrupted_ids = {
         str(m.get("message_id", "")) for m in original if m.get("is_corrupted")
     }
+    stale_ids = sorted(
+        mid
+        for mid, ctype in (meta.get("corrupted_types") or {}).items()
+        if ctype == "stale_timestamp"
+    )
+    stale_with_lag = [mid for mid in stale_ids if _lag_over_threshold(original_by_id.get(mid, {}))]
 
     configs: dict[str, dict[str, Any]] = {}
     trial_rows: list[dict[str, Any]] = []
@@ -323,6 +338,11 @@ def evaluate_benchmark(
         detection = _detection_rates(results, truth)
         summary = summarise_results(name, original, results)
         attempts = _recovery_attempts(results)
+        stale_detected = sum(
+            1
+            for mid in stale_ids
+            if by_id.get(mid) is not None and by_id[mid].failure_class == "ingestion_failure"
+        )
 
         trial_metrics: list[dict[str, Any]] = []
         all_recovered_times: list[float] = []
@@ -414,6 +434,9 @@ def evaluate_benchmark(
             "detection_overall_detected": detection["overall_detected"],
             "detection_overall_total": detection["overall_total"],
             "detection_by_class": detection["by_class"],
+            "stale_corrupted_total": len(stale_ids),
+            "stale_with_lag_telemetry_total": len(stale_with_lag),
+            "stale_detected_total": stale_detected,
             "recovery_attempts_total": attempts,
             "processing_steps_total": len(original) + attempts,
             "processing_steps_per_message": round((len(original) + attempts) / len(original), 4)

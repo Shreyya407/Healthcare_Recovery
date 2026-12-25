@@ -415,6 +415,17 @@ def assign_split(df: pd.DataFrame, seed: int, test_fraction: float) -> pd.Series
 # --------------------------------------------------------------------------- #
 # 5. Queue backlog builder
 # --------------------------------------------------------------------------- #
+def _queue_lag_hours(seed: int, encounter_id: str, stale: bool) -> float:
+    """Simulated ingestion lag telemetry for one queue message.
+
+    Normal arrivals: 1.00-6.99 h. Stale-timestamp rows: 48-167 h (over the
+    24 h detection threshold). Deterministic from (seed, encounter_id).
+    """
+    if stale:
+        return float(48 + (int(_sha("ingest", seed, encounter_id)[:12], 16) % 120))
+    return round(1.0 + (int(_sha("lag", seed, encounter_id)[:12], 16) % 600) / 100.0, 2)
+
+
 def build_queue_backlog(
     work: pd.DataFrame, anchor: pd.Timestamp, seed: int, size: int, salt: str
 ) -> tuple[pd.DataFrame, list[dict]]:
@@ -446,6 +457,19 @@ def build_queue_backlog(
     picked["payload_sha256"] = [hashlib.sha256(t.encode("utf-8")).hexdigest() for t in picked["payload_text"].fillna("").astype(str)]
     picked = picked.sort_values(["enqueue_ts", "payload_sha256"], kind="mergesort").reset_index(drop=True)
 
+    # Observed ingestion-lag telemetry. Stale-timestamp rows (shifted 72-240 h
+    # earlier) get a lag over the 24 h threshold; other rows stay small. This
+    # is detection telemetry only and is forbidden as a model feature.
+    stale_flags = [
+        str(rec.get("corruption_type", "")) == "stale_timestamp"
+        or str(rec.get("simulated_failure_class", "")) == "ingestion"
+        for rec in picked.to_dict("records")
+    ]
+    picked["ingestion_lag_hours"] = [
+        _queue_lag_hours(seed, eid, stale)
+        for eid, stale in zip(picked["encounter_id"].astype(str), stale_flags)
+    ]
+
     messages: list[dict] = []
     flat_rows: list[dict] = []
     for i, rec in enumerate(picked.to_dict("records"), start=1):
@@ -472,6 +496,7 @@ def build_queue_backlog(
                 "encounter_class_observed": rec["encounter_class_observed"],
                 "vital_abnormality_score": float(rec["vital_abnormality_score"]),
                 "record_age_hours": float(rec["record_age_hours"]) if pd.notna(rec["record_age_hours"]) else None,
+                "ingestion_lag_hours": float(rec["ingestion_lag_hours"]),
                 "completeness_ratio": float(rec["completeness_ratio"]),
                 "phi_field_count": int(rec["phi_field_count"]),
                 "payload_size_bytes": int(rec["payload_size_bytes"]),
@@ -498,6 +523,7 @@ def build_queue_backlog(
                 "phi_field_count": int(rec["phi_field_count"]),
                 "vital_abnormality_score": float(rec["vital_abnormality_score"]),
                 "record_age_hours": float(rec["record_age_hours"]) if pd.notna(rec["record_age_hours"]) else None,
+                "ingestion_lag_hours": float(rec["ingestion_lag_hours"]),
                 "completeness_ratio": float(rec["completeness_ratio"]),
                 "payload_size_bytes": int(rec["payload_size_bytes"]),
                 "schema_valid": bool(rec["schema_valid"]),
@@ -786,8 +812,10 @@ def main(argv: list[str] | None = None) -> int:
         status="success",
         notes=(
             f"tier_mix={q_mix}; corrupted_messages={int(flat_queue['is_corrupted'].sum())}; "
+            f"stale_lag_tracked={int((flat_queue['ingestion_lag_hours'] > 24.0).sum())}; "
             "fields: recommended_queue (critical/urgent/standard) for AI-prioritized replay, fifo_sequence for FIFO baseline, "
-            "sqs_fifo.MessageGroupId=patient_key, MessageDeduplicationId=payload_sha256; ground_truth is evaluation-only"
+            "sqs_fifo.MessageGroupId=patient_key, MessageDeduplicationId=payload_sha256, "
+            "features.ingestion_lag_hours as detection telemetry (not a model feature); ground_truth is evaluation-only"
         ),
     )
 
@@ -830,6 +858,7 @@ def main(argv: list[str] | None = None) -> int:
         "corruption_types": {k: int(v) for k, v in type_counts.items()},
         "feature_table_columns": F.FEATURE_TABLE_COLUMNS,
         "model_feature_columns": F.MODEL_FEATURE_COLUMNS,
+        "queue_telemetry_columns": ["ingestion_lag_hours"],
         "label_columns": ["urgency_label", "urgency_id", "urgency_reason"],
         "artifacts_sha256": sha256_files(
             list(out_paths.values()) + [research_path, queue_jsonl, queue_csv]
