@@ -304,7 +304,7 @@ python verify_dataset.py      # hard checks + docs/EXPERIMENT_SUMMARY.md
 
 Hard checks: all artifacts exist; unique encounter IDs; no encounter or patient shared between train and test; labels valid; rules reproduce labels on all uncorrupted rows; train has no corrupted rows and always `schema_valid`; 10-15% of test corrupted; research subset 20-30% of patients with zero identifier columns and `phi_field_count = 0`; queue JSONL schema, order, queue mapping, malformed payloads == `invalid_format` count. The report also includes class balance, label rule breakdown, sensitivity table, failure-injection table, feature summary by tier, null rates, and sample P0/P1/P2 rows.
 
-Result at seed 42: 22/22 checks pass. Re-applying the static rule to the **degraded** features disagrees with the preserved label on 4.16% of corrupted test rows (59 rows); this is the gap the ML model and recovery agent must close.
+Result at seed 42: 24/24 checks pass. Re-applying the static rule to the **degraded** features disagrees with the preserved label on 4.16% of corrupted test rows (59 rows); this is the gap the ML model and recovery agent must close.
 
 One-off learnability check (not part of the repo; scikit-learn `HistGradientBoostingClassifier` on `MODEL_FEATURE_COLUMNS`, class = `urgency_id`): clean test rows macro-F1 0.987 (accuracy 0.995); corrupted test rows only macro-F1 0.879, P0 recall 0.62. So the exported features are learnable and failure injection really degrades the P0 signal.
 
