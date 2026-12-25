@@ -2,7 +2,7 @@
 
 Project: **Clinical-Urgency and Privacy-Aware Agentic AI-Based Cloud Data Pipeline Orchestrator for Autonomous Failure Recovery**  
 Team: Prashil, Shreya, Bhargavi - SRM IST, Department of Networking and Communications  
-Run ID: `run-20261222T210141-024a93` | Generated: 2026-12-22T21:03:00Z  
+Run ID: `run-20261225T043045-fc8200` | Generated: 2026-12-25T04:31:32Z  
 Source: Synthea CSV export (synthetic patients, no real PHI). Regenerate with `python build_dataset.py && python verify_dataset.py`.
 
 ## 1. Build summary (paste into Excel experiment log)
@@ -136,6 +136,8 @@ Corrupted test rows have extra nulls from vital dropout and masked encounter_cla
 | PASS | queue backlog: fifo_sequence is 1..N in order |  |
 | PASS | queue backlog: recommended_queue matches tier (critical/urgent/standard) |  |
 | PASS | queue backlog: malformed payloads match invalid_format messages | malformed=12; invalid_format=12 |
+| PASS | queue backlog: ingestion_lag_hours exported for every message | present=3000/3000 |
+| PASS | queue backlog: stale-timestamp rows have ingestion_lag_hours > 24 | stale_with_lag=18/18 |
 
 ## 9. Queue backlog (SQS-style replay batch)
 

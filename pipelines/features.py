@@ -72,6 +72,9 @@ FORBIDDEN_FEATURES: set[str] = {
     "expected_failure_class",
     "in_research_subset",
     "payload_text",
+    # Failure-detection telemetry, not an urgency predictor. It must never
+    # become a model input; only detection.reads it.
+    "ingestion_lag_hours",
 }
 
 LABEL_COLUMN = "urgency_id"

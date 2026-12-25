@@ -300,6 +300,29 @@ Live lab deployment in `ap-south-1`, account ending `9809` (ID redacted):
 - The stack is kept for the Review 1 demo. Run the teardown in 7.4 when it is
   no longer needed.
 
+### 7.5.1 Re-validation run (25 December 2026)
+
+Lane A was redeployed from `main` (`4ada3db`) with a gitignored
+`infrastructure/lane_a/samconfig.toml` and re-tested in `ap-south-1`, account
+ending `9809`:
+
+- `sam validate --lint` passed. `sam build` passed. Stack
+  `healthcare-recovery-lane-a-dev`: `UPDATE_COMPLETE`.
+- Live smoke test: 8 of 8 scenarios passed with synthetic data.
+  - Valid `emergency`, `routine` and `research` batches: Step Functions
+    `SUCCEEDED`, DynamoDB `COMPLETED`, copies in `processed/` and `backup/`,
+    staging removed.
+  - Missing `patient_id`, unknown `pipeline_type`, bad date and duplicate
+    record: Step Functions `FAILED`, DynamoDB `INVALID`, expected
+    `failure_category`, quarantine files in `invalid/`.
+  - Empty file: Step Functions `FAILED`, DynamoDB `FAILED`, `EMPTY_FILE`.
+- Redacted evidence was saved locally to gitignored `logs/lane_a_evidence.json`
+  (execution graphs, S3 keys, DynamoDB rows, CloudWatch Logs). No account ID,
+  ARN or bucket name is stored.
+- Cleanup deleted the 22 S3 objects and 8 DynamoDB items from this run. Staging
+  is empty. The stack stays up for the Review 1 demo. Older smoke objects from
+  earlier runs are unchanged.
+
 ### 7.6 Phase 2 recovery bridge (local runner)
 
 `integration/lane_a_bridge.py` connects the Phase 2 failure detector, urgency

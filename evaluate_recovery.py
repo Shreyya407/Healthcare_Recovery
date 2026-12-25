@@ -83,6 +83,9 @@ SUMMARY_COLUMNS: list[str] = [
     "detection_rate_overall",
     "detection_overall_detected",
     "detection_overall_total",
+    "stale_corrupted_total",
+    "stale_with_lag_telemetry_total",
+    "stale_detected_total",
     "recovery_attempts_total",
     "processing_steps_total",
     "processing_steps_per_message",
@@ -175,6 +178,9 @@ def _write_markdown(results: dict[str, Any], model_meta: dict[str, Any], meta: d
         ("Privacy blocked", "privacy_blocked", False),
         ("Privacy violations", "privacy_violations", False),
         ("Detected failure messages / total", "detection_rate_overall", True),
+        ("Stale-timestamp corruptions (total)", "stale_corrupted_total", False),
+        ("Stale rows with ingestion_lag_hours > 24 h", "stale_with_lag_telemetry_total", False),
+        ("Stale rows detected as ingestion failure", "stale_detected_total", False),
         ("Recovery attempts total", "recovery_attempts_total", False),
         ("Processing steps total", "processing_steps_total", False),
         ("Processing steps per message", "processing_steps_per_message", False),
@@ -224,7 +230,7 @@ def _write_markdown(results: dict[str, Any], model_meta: dict[str, Any], meta: d
         f"- Timing model: fixed service time {SERVICE_MINUTES_PER_MESSAGE:g} min per message with +/-{TIMING_JITTER_FRACTION:.0%} per-trial jitter; recovery adds a per-record delay ("
         + ", ".join(f"{k}={v:g} min" for k, v in RECOVERY_DELAY_MINUTES.items() if v > 0)
         + ") and does not block the queue.",
-        "- Failure detection uses observed telemetry only. The benchmark adds `ingestion_lag_hours` telemetry for stale arrivals, plus `delivery_error`, `dependency_error`, and `privacy_breach` signals for the remaining failure classes.",
+        "- Failure detection uses observed telemetry only. Phase 1 `build_queue_backlog` exports `ingestion_lag_hours` for every queue message: 1.00-6.99 h for normal arrivals and 48-167 h for the 18 stale-timestamp rows. The benchmark keeps that field and fills it only for older backlogs without it. `ingestion_lag_hours` is detection telemetry only and is on the model forbidden-feature list, so it never reaches urgency predictions. The benchmark adds `delivery_error`, `dependency_error`, and `privacy_breach` signals for the remaining failure classes.",
         "",
         "## 6. Notes and limits",
         "",
@@ -336,6 +342,8 @@ def main(argv: list[str] | None = None) -> int:
             f"recovery_success: proposed={proposed['recovery_success_rate']}; "
             f"data_integrity: fifo={fifo['data_integrity_rate']} proposed={proposed['data_integrity_rate']}; "
             f"detection_proposed: {detection_summary}; "
+            f"stale_tracked={'stale_with_lag_telemetry_total'}={proposed['stale_with_lag_telemetry_total']}/{proposed['stale_corrupted_total']}; "
+            f"stale_detected_proposed={proposed['stale_detected_total']}; "
             f"retries_per_message_proposed={proposed['retries_per_message']}"
         ),
     )

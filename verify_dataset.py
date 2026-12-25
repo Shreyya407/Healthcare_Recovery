@@ -217,6 +217,11 @@ def run_verification(outdir: Path, doc_path: Path, audit: AuditLogger | None = N
     malformed = sum(1 for m in messages if not _is_json(m["payload"]))
     fmt_msgs = sum(1 for m in messages if m["simulated_failure_class"] == "invalid_format")
     check("queue backlog: malformed payloads match invalid_format messages", malformed == fmt_msgs, f"malformed={malformed}; invalid_format={fmt_msgs}")
+    lag_present = sum(1 for m in messages if "ingestion_lag_hours" in (m.get("features") or {}))
+    check("queue backlog: ingestion_lag_hours exported for every message", lag_present == len(messages), f"present={lag_present}/{len(messages)}")
+    stale_msgs = [m for m in messages if m["simulated_failure_class"] == "ingestion"]
+    stale_with_lag = sum(1 for m in stale_msgs if float(m["features"].get("ingestion_lag_hours", 0.0) or 0.0) > 24.0)
+    check("queue backlog: stale-timestamp rows have ingestion_lag_hours > 24", stale_with_lag == len(stale_msgs), f"stale_with_lag={stale_with_lag}/{len(stale_msgs)}")
     q_mix = queue["ground_truth_urgency"].value_counts().reindex(TIERS).fillna(0).astype(int).to_dict()
 
     # ---- sample rows -------------------------------------------------------------------

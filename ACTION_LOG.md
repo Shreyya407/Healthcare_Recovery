@@ -105,6 +105,32 @@ the matching `success` rows as each step executes.
 | 56 | 2026-12-24T08:43:16.412Z | run-20261224T084316-a75411 | Prashil | smoke_test | python scripts/lane_a_integration_smoke.py --profile default --region ap-south-1 --stack-… | passed=54; failed=18 | failed | S3 returned 403 for missing object; Ingest role lacked s3:ListBucket; fixed in template limited to input/* |
 | 57 | 2026-12-24T08:43:16.523Z | run-20261224T084316-f9765f | Prashil | deployment_update | sam validate --lint; sam deploy -t infrastructure/lane_a/template.yaml --region ap-south-1 | scenarios=6 | success | live lab stack updated only; ARNs and account ID redacted; no CI workflow change |
 | 58 | 2026-12-24T08:43:16.631Z | run-20261224T084316-87418e | Prashil | smoke_test | python scripts/lane_a_integration_smoke.py --profile default --region ap-south-1 --stack-… | passed=72; failed=0; blocked=4; triggered=2 | success | emergency ranked before routine; cleanup removed 21 S3 objects and 14 DDB items; stack kept up |
+| 59 | 2026-12-25T04:30:48.048Z | run-20261225T043045-fc8200 | Prashil | validate | build_dataset.load_raw: read_csv(dtype=str) + required-column check | patients=1133; encounters=68840; conditions=39561; observations=76801… | success | loaded tables=['careplans', 'conditions', 'encounters', 'medications', 'observations', 'patients', 'procedure… |
+| 60 | 2026-12-25T04:30:48.066Z | run-20261225T043045-fc8200 | Prashil | validate | build_dataset.clean_patients: drop null Id, drop duplicate Id (keep first) | patients=1133->1133 | success | invalid_id_rows=0; duplicate_id_rows=0 |
+| 61 | 2026-12-25T04:30:48.099Z | run-20261225T043045-fc8200 | Prashil | validate | build_dataset.clean_encounters: drop null Id/PATIENT, drop duplicate Id, drop orphan pati… | encounters=68840->68840 | success | invalid_key_rows=0; duplicate_id_rows=0; orphan_rows=0 |
+| 62 | 2026-12-25T04:30:51.818Z | run-20261225T043045-fc8200 | Prashil | merge | build_dataset.build_condition_aggregates: conditions groupby ENCOUNTER (count + descripti… | conditions=39561->39561; matched_conditions=39561->39561; encounter_g… | success | exact_duplicate_rows=0; unmatched_condition_rows=0; join key: conditions.ENCOUNTER = encounters.Id |
+| 63 | 2026-12-25T04:30:56.578Z | run-20261225T043045-fc8200 | Prashil | merge | build_dataset.build_observation_aggregates: vitals last-value-per-vital pivot (CODE->cano… | observations=768018->767813; vital_encounter_rows=0->38624 | success | exact_duplicates=205; unlinked_observations(no ENCOUNTER)=0; vital_rows=61131; non_numeric_vital_values=0; jo… |
+| 64 | 2026-12-25T04:30:56.790Z | run-20261225T043045-fc8200 | Prashil | merge | build_dataset.merge_conditions | encounters=68840->68840 | success | conditions.ENCOUNTER = encounters.Id; aggregates: condition_count, condition_text; how=left; validate=many_to… |
+| 65 | 2026-12-25T04:30:56.886Z | run-20261225T043045-fc8200 | Prashil | merge | build_dataset.merge_observations | encounters=68840->68840 | success | vitals pivot + observation_count; observations.ENCOUNTER = encounters.Id; how=left; validate=many_to_one; rig… |
+| 66 | 2026-12-25T04:30:57.266Z | run-20261225T043045-fc8200 | Prashil | merge | build_dataset.build_simple_aggregate[medications]: groupby ENCOUNTER -> medication_count,… | medications=54047->54047; encounter_groups=0->31523 | success | unmatched_rows=0; join key: medications.ENCOUNTER = encounters.Id |
+| 67 | 2026-12-25T04:30:57.351Z | run-20261225T043045-fc8200 | Prashil | merge | build_dataset.merge_medications | encounters=68840->68840 | success | how=left; validate=many_to_one; right_rows=31523; row_explosion=no |
+| 68 | 2026-12-25T04:30:57.778Z | run-20261225T043045-fc8200 | Prashil | merge | build_dataset.build_simple_aggregate[procedures]: groupby ENCOUNTER -> procedure_count, l… | procedures=179955->179955; encounter_groups=0->50472 | success | unmatched_rows=0; join key: procedures.ENCOUNTER = encounters.Id |
+| 69 | 2026-12-25T04:30:57.872Z | run-20261225T043045-fc8200 | Prashil | merge | build_dataset.merge_procedures | encounters=68840->68840 | success | how=left; validate=many_to_one; right_rows=50472; row_explosion=no |
+| 70 | 2026-12-25T04:30:58.246Z | run-20261225T043045-fc8200 | Prashil | merge | build_dataset.build_simple_aggregate[careplans]: groupby ENCOUNTER -> careplan_count, lef… | careplans=3757->3757; encounter_groups=0->3662 | success | unmatched_rows=0; join key: careplans.ENCOUNTER = encounters.Id |
+| 71 | 2026-12-25T04:30:58.316Z | run-20261225T043045-fc8200 | Prashil | merge | build_dataset.merge_careplans | encounters=68840->68840 | success | how=left; validate=many_to_one; right_rows=3662; row_explosion=no |
+| 72 | 2026-12-25T04:31:17.404Z | run-20261225T043045-fc8200 | Prashil | label | pipeline.labeling.classify_urgency (rule order: P0 class/vital/condition -> P1 class/vita… | encounters=68840->68840 | success | urgency_counts={'P0': 3463, 'P1': 8667, 'P2': 56710}; reason_groups={'routine': 56710, 'encounter_class': 617… |
+| 73 | 2026-12-25T04:31:17.417Z | run-20261225T043045-fc8200 | Prashil | label | pipeline.labeling.count_phi_fields + select_research_patients + build_payloads (strip/has… | patients=1133->283; encounters=68840->17069 | success | sensitivity_counts={'PHI': 51771, 'De-identified': 17069}; research_patient_share=0.250; phi_field_count min/… |
+| 74 | 2026-12-25T04:31:18.564Z | run-20261225T043045-fc8200 | Prashil | split | build_dataset.assign_split: sha256('split:seed:patient_id') ordering, 80/20, stratified b… | patients=1133->1133; encounters=68840->68840 | success | train_patients=906; test_patients=227; patient_overlap=0; tier_counts_by_split={'P0': {'test': 587, 'train': … |
+| 75 | 2026-12-25T04:31:29.732Z | run-20261225T043045-fc8200 | Prashil | noise | pipeline.noise.inject_failures: deterministic 12% of TEST rows; types masked_encounter_cl… | test_records=11805->1417 | success | corrupted_share_of_test=0.1200; types={'masked_encounter_class': 496, 'stale_timestamp': 355, 'vital_dropout'… |
+| 76 | 2026-12-25T04:31:30.920Z | run-20261225T043045-fc8200 | Prashil | export | build_dataset: to_parquet/to_csv features_train + features_test | all_records=68840->68840; train=0->57035; test=0->11805 | success | columns=37; model_feature_columns=25; parquet+CSV written |
+| 77 | 2026-12-25T04:31:31.598Z | run-20261225T043045-fc8200 | Prashil | export | build_dataset: research_deidentified.csv (direct/quasi identifiers stripped, keys HMAC-ha… | research_records=0->17069; research_patients=0->283 | success | research_patient_share=0.250; columns dropped: SSN, DRIVERS, PASSPORT, names, ADDRESS, CITY, ZIP, LAT, LON, B… |
+| 78 | 2026-12-25T04:31:32.344Z | run-20261225T043045-fc8200 | Prashil | export | build_dataset.build_queue_backlog: deterministic sample (20% P0 / 30% P1 / 50% P2 target)… | messages=0->3000 | success | tier_mix={'P0': 600, 'P1': 900, 'P2': 1500}; corrupted_messages=72; stale_lag_tracked=18; fields: recommended… |
+| 79 | 2026-12-25T04:31:32.389Z | run-20261225T043045-fc8200 | Prashil | export | build_dataset: dataset_manifest.json | encounters=68840->68840 | success | duration_s=47.1; run_id=run-20261225T043045-fc8200; rollback: delete <repo>\output\processed |
+| 80 | 2026-12-25T04:31:49.542Z | run-20261225T043148-10ee22 | Prashil | verify | verify_dataset.run_verification | train=57035; test=11805; corrupted_test=1417; checks_passed=24; check… | success | duration_s=1.11; patient_leakage=0; train_corrupted=0; corrupted_share_of_test=0.1200; rule_disagreement_on_c… |
+| 81 | 2026-12-25T04:32:58.851Z | run-20261225T043258-ffa60a | Shreya | evaluate | evaluate_recovery.py --trials 5 --seed 42 --actor Shreya | messages=3000; failure_messages=132; auto_recoverable=100; trials=5; … | success | rule_isolation=PASS; privacy_violations_proposed=0; privacy_violations_fifo=35; mttr_mean_overall: fifo=None … |
+| 82 | 2026-12-25T04:41:04.705Z | run-20261225T044104-885a68 | Bhargavi | verify | pytest tests/test_ingestion_lag.py (SYNTHEA_ACTOR=Bhargavi) | tests=4 passed | success | Feature-guard check: ingestion_lag_hours exported as detection telemetry only; rejected as model input by the… |
+| 83 | 2026-12-25T04:42:10.609Z | run-20261225T044210-95d804 | Prashil | manual_review | PR #4 reconciliation and repo hygiene scan | prs_open=0; blocked_files=0 | success | PR #4 feat/phase3-aws-cloud-integration closed as superseded by PR #5 (merged 4ada3db); closing note posted; … |
+| 84 | 2026-12-25T04:42:10.719Z | run-20261225T044210-d83ece | Prashil | deploy | lane_a_build_stage.py; sam validate --lint; sam build; sam deploy (gitignored samconfig.t… | scenarios=8; passed=8; failed=0 | success | stack healthcare-recovery-lane-a-dev UPDATE_COMPLETE in ap-south-1 (account ending 9809); executions: 1-valid… |
 
 ## Summary table (paste-ready for the Excel experiment log)
 
@@ -169,6 +195,32 @@ the matching `success` rows as each step executes.
 | smoke_test | Prashil | failed | 2026-12-24T08:43:16.412Z | passed=54; failed=18 |
 | deployment_update | Prashil | success | 2026-12-24T08:43:16.523Z | scenarios=6 |
 | smoke_test | Prashil | success | 2026-12-24T08:43:16.631Z | passed=72; failed=0; blocked=4; triggered=2 |
+| validate | Prashil | success | 2026-12-25T04:30:48.048Z | patients=1133; encounters=68840; conditions=39561; observations=768018; medications=54047; procedures=179955; careplans… |
+| validate | Prashil | success | 2026-12-25T04:30:48.066Z | patients=1133->1133 |
+| validate | Prashil | success | 2026-12-25T04:30:48.099Z | encounters=68840->68840 |
+| merge | Prashil | success | 2026-12-25T04:30:51.818Z | conditions=39561->39561; matched_conditions=39561->39561; encounter_groups=0->24968 |
+| merge | Prashil | success | 2026-12-25T04:30:56.578Z | observations=768018->767813; vital_encounter_rows=0->38624 |
+| merge | Prashil | success | 2026-12-25T04:30:56.790Z | encounters=68840->68840 |
+| merge | Prashil | success | 2026-12-25T04:30:56.886Z | encounters=68840->68840 |
+| merge | Prashil | success | 2026-12-25T04:30:57.266Z | medications=54047->54047; encounter_groups=0->31523 |
+| merge | Prashil | success | 2026-12-25T04:30:57.351Z | encounters=68840->68840 |
+| merge | Prashil | success | 2026-12-25T04:30:57.778Z | procedures=179955->179955; encounter_groups=0->50472 |
+| merge | Prashil | success | 2026-12-25T04:30:57.872Z | encounters=68840->68840 |
+| merge | Prashil | success | 2026-12-25T04:30:58.246Z | careplans=3757->3757; encounter_groups=0->3662 |
+| merge | Prashil | success | 2026-12-25T04:30:58.316Z | encounters=68840->68840 |
+| label | Prashil | success | 2026-12-25T04:31:17.404Z | encounters=68840->68840 |
+| label | Prashil | success | 2026-12-25T04:31:17.417Z | patients=1133->283; encounters=68840->17069 |
+| split | Prashil | success | 2026-12-25T04:31:18.564Z | patients=1133->1133; encounters=68840->68840 |
+| noise | Prashil | success | 2026-12-25T04:31:29.732Z | test_records=11805->1417 |
+| export | Prashil | success | 2026-12-25T04:31:30.920Z | all_records=68840->68840; train=0->57035; test=0->11805 |
+| export | Prashil | success | 2026-12-25T04:31:31.598Z | research_records=0->17069; research_patients=0->283 |
+| export | Prashil | success | 2026-12-25T04:31:32.344Z | messages=0->3000 |
+| export | Prashil | success | 2026-12-25T04:31:32.389Z | encounters=68840->68840 |
+| verify | Prashil | success | 2026-12-25T04:31:49.542Z | train=57035; test=11805; corrupted_test=1417; checks_passed=24; checks_total=24 |
+| evaluate | Shreya | success | 2026-12-25T04:32:58.851Z | messages=3000; failure_messages=132; auto_recoverable=100; trials=5; recovered: fifo=0 vs proposed=100; p0_in_first_100… |
+| verify | Bhargavi | success | 2026-12-25T04:41:04.705Z | tests=4 passed |
+| manual_review | Prashil | success | 2026-12-25T04:42:10.609Z | prs_open=0; blocked_files=0 |
+| deploy | Prashil | success | 2026-12-25T04:42:10.719Z | scenarios=8; passed=8; failed=0 |
 
 ### Runs recorded
 
@@ -211,5 +263,11 @@ the matching `success` rows as each step executes.
 | run-20261224T084316-a75411 | 1 |
 | run-20261224T084316-f9765f | 1 |
 | run-20261224T084316-87418e | 1 |
+| run-20261225T043045-fc8200 | 21 |
+| run-20261225T043148-10ee22 | 1 |
+| run-20261225T043258-ffa60a | 1 |
+| run-20261225T044104-885a68 | 1 |
+| run-20261225T044210-95d804 | 1 |
+| run-20261225T044210-d83ece | 1 |
 
-_Generated by `pipeline/audit.py` on 2026-12-24T08:43:16.761Z (58 records)._
+_Generated by `pipeline/audit.py` on 2026-12-25T04:42:10.729Z (84 records)._

@@ -32,7 +32,7 @@ import copy
 import hashlib
 from typing import Any, Iterable, Mapping
 
-from detection.catalog import map_phase1_failure
+from detection.catalog import INGESTION_LAG_THRESHOLD_HOURS, map_phase1_failure
 
 DEFAULT_INJECTIONS: dict[str, int] = {
     "network": 20,
@@ -93,10 +93,12 @@ def build_benchmark_workload(
     for msg in msgs:
         mid = _mid(msg)
         feats = dict(msg.get("features") or {})
-        # Normal arrivals have a small lag (1.00-6.99 h).
-        feats.setdefault(
-            "ingestion_lag_hours", round(1.0 + (_hash_int(seed, "lag", mid) % 600) / 100.0, 2)
-        )
+        # Normal arrivals have a small lag (1.00-6.99 h). Phase 1 queue export
+        # already supplies ingestion_lag_hours; fill it only when absent.
+        if "ingestion_lag_hours" not in feats:
+            feats["ingestion_lag_hours"] = round(
+                1.0 + (_hash_int(seed, "lag", mid) % 600) / 100.0, 2
+            )
         expected: str | None = None
         if msg.get("is_corrupted"):
             sim_class = str(msg.get("simulated_failure_class") or "")
@@ -112,8 +114,16 @@ def build_benchmark_workload(
             if ctype:
                 corrupted_types[mid] = ctype
             if expected == "ingestion_failure":
-                # Late/stale arrival telemetry (48-167 h lag).
-                feats["ingestion_lag_hours"] = float(48 + (_hash_int(seed, "ingest", mid) % 120))
+                # Late/stale arrival telemetry (48-167 h lag). Keep exported
+                # telemetry when it is already over the threshold.
+                try:
+                    exported_lag = float(feats.get("ingestion_lag_hours"))
+                except (TypeError, ValueError):
+                    exported_lag = 0.0
+                if exported_lag <= INGESTION_LAG_THRESHOLD_HOURS:
+                    feats["ingestion_lag_hours"] = float(
+                        48 + (_hash_int(seed, "ingest", mid) % 120)
+                    )
         msg["features"] = feats
         if expected:
             truth[mid] = expected
@@ -161,6 +171,9 @@ def build_benchmark_workload(
         "injections": counts,
         "truth": truth,
         "corrupted_types": corrupted_types,
+        "stale_corrupted_ids": sorted(
+            mid for mid, ctype in corrupted_types.items() if ctype == "stale_timestamp"
+        ),
         "policy_violation_ids": sorted(policy_ids),
     }
     return msgs, meta
