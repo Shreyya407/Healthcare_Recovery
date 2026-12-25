@@ -2,7 +2,7 @@
 
 **Project:** Clinical-Urgency and Privacy-Aware Agentic AI-Based Cloud Data Pipeline Orchestrator for Autonomous Failure Recovery
 **Team:** Prashil Singh, Shreya Tiwari, Bhargavi Singh
-**Review 1:** 9 January 2027 | **Target:** RRL/TRL 3-4, synthetic data only
+**Review 1:** 9 January 2027 | **Target:** TRL 2 -> TRL 4 (RRL 3-4), synthetic data only
 **Format:** Three individual talks with one shared demo flow. One speaker at a time. One laptop, one terminal, one browser tab with CI open.
 
 ## Time plan
@@ -17,7 +17,7 @@
 **Before you start:** open these windows in order:
 1. Terminal at repo root, environment ready.
 2. `README.md` or `docs/PHASE2_ARCHITECTURE.md` (architecture diagram or table).
-3. GitHub Actions page for run `51241413455` (green CI on `main`, merge `1dd4eff`): https://github.com/Shreyya407/Healthcare_Recovery/actions/runs/51241413455
+3. GitHub Actions page for run `51728277241` (green CI on `main`, merge `b7a8457`): https://github.com/Shreyya407/Healthcare_Recovery/actions/runs/51728277241
 4. `docs/review1/EXCEL_PASTE_TABLES.md` for numbers if the laptop fails.
 
 ---
@@ -31,7 +31,7 @@ Say:
 - "Hospital data pipelines get delayed or broken by network errors, stale ingestions, missing vitals, bad formats, storage gaps, dependency outages and privacy violations."
 - "A FIFO queue delivers in arrival order. It does not know which record is clinically urgent. It does not recover failures. It does not stop a policy violation."
 - "Our goal is a cloud data pipeline orchestrator that detects failures, recovers them, ranks by clinical urgency and blocks policy violations."
-- State scope honestly: "This is a lab proof of concept with synthetic data. We claim RRL/TRL 3-4. We have CI tests, not CD deployment. AWS is our target design, not a live deployment."
+- State scope honestly: "This is a lab proof of concept with synthetic data. We claim RRL/TRL 3-4 (TRL 2 -> TRL 4). We have CI tests, not CD deployment. The Lane A MVP runs in one lab AWS account for lab validation; we do not claim TRL 5+."
 
 ### 1:30 - 3:30 FIFO failure demo
 Show the FIFO row in `docs/review1/EXCEL_PASTE_TABLES.md` (section 4) or `docs/EXPERIMENT_RESULTS_PHASE2.md` section 3.
@@ -55,7 +55,7 @@ Note: this rewrites `docs/EXPERIMENT_RESULTS_PHASE2.*`; if you do not want to ch
 Show `docs/PHASE2_ARCHITECTURE.md` and section 4 of `REVIEW1_CHECKLIST.md`.
 Say:
 - "Target AWS flow: input and processed data in S3, invalid records to quarantine or DLQ, backup in S3, a Step Functions state machine for steps, Lambda for validation and processing, and DynamoDB for per-message status."
-- "What is implemented now is the local equivalent: Python modules run the same steps on a 3,000-message queue backlog. The privacy gate, priority scorer, detector and recovery plans are real code and tested. S3, Step Functions, Lambda and DynamoDB are planned; we do not claim a live AWS demo at Review 1."
+- "The local equivalent runs the same steps on a 3,000-message queue backlog. The privacy gate, priority scorer, detector and recovery plans are real code and tested. The Lane A MVP also runs on S3, Step Functions, Lambda and DynamoDB in one lab AWS account; it passed the 8-scenario live smoke test. This is lab validation, not a TRL 5+ claim."
 - Show the local flow: `pipeline/` -> `pipelines/` -> `detection/` -> `priority/` -> `privacy/` -> `recovery/` -> `verification/`.
 
 ### 5:00 - 6:30 Recovery actions and logs
@@ -117,17 +117,17 @@ python -m pytest tests/test_benchmark.py tests/test_replay.py -q
 Show that all tests pass.
 
 ### 11:30 - 12:45 CI status and what CI does not do
-Show the GitHub Actions run `51241413455` in the browser.
+Show the GitHub Actions run `51728277241` in the browser.
 Say:
 - "CI runs on every push and pull request. It installs requirements and runs `python -m pytest -q` on Python 3.11 and 3.12."
-- "On `main` merge commit `1dd4eff`, both Python 3.11 and 3.12 are green. That merge includes PR #1 and PR #2."
+- "On `main` merge commit `b7a8457`, both Python 3.11 and 3.12 are green. That merge includes PR #6."
 - "Earlier Phase 2 branch runs `51237570150` and `51194445142` were also green."
 - "CI only, no CD. We do not have a deployment workflow. Nothing deploys to AWS automatically."
-- "Local count: 69 tests pass."
+- "Local count: 94 tests pass."
 
 ### 12:45 - 13:30 Backlog coordination and handoff
 Say:
-- "Sprint 1 items SB-01 to SB-11 are done. SB-12 and SB-13 are the AWS deployment and live latency measurement; they are planned, not done. SB-14 is the review packet, form and rehearsal, which is outside git."
+- "Sprint 1 items SB-01 to SB-12 are done. SB-12 is the Lane A AWS deployment in one lab account. SB-13 is live latency and SLA measurement; it is planned. SB-14 is the review packet, form and rehearsal, which is outside git."
 - "I own verification, audit, benchmark and CI. Prashil owns data generation, priority and privacy. Bhargavi owns ML, detection and recovery."
 - "Audit rows for all three actors are in `ACTION_LOG.md`."
 - Hand off: "Bhargavi will cover the data, the ML ablation and the privacy gate."
@@ -163,7 +163,7 @@ Say:
 Show `docs/EXPERIMENT_RESULTS_PHASE2.md` section 4 and `docs/PHASE2_ARCHITECTURE.md` section 3.
 Say:
 - "Detection uses observed telemetry only. Signals: `delivery_error` for network, `dependency_error` for resource unavailability, `ingestion_lag_hours` over 24 for stale ingestion, `schema_valid = False` for invalid format, `encounter_class_observed = unknown` for processing, low completeness for storage, and direct identifiers or `privacy_breach` for privacy."
-- "The benchmark adds `ingestion_lag_hours` to the 18 stale rows. In the Phase 1 base backlog that field was not present; the benchmark adds it for those 18 rows. Detection is 18/18 for ingestion and 132/132 overall across 7 classes for configs ii-iv."
+- "Phase 1 exports `ingestion_lag_hours` for all 3,000 queue messages: 1.00-6.99 h for normal rows and 48-167 h for the 18 stale rows. The benchmark keeps that field and fills it only for old backlogs. The detector flags lag above 24 h. Detection is 18/18 for ingestion and 132/132 overall across 7 classes for configs ii-iv."
 - "FIFO has no detector, so its detection rate is 0%."
 
 ### 17:30 - 18:45 Hard privacy gate
@@ -180,8 +180,8 @@ Say:
 
 ### 18:45 - 19:00 Close (Bhargavi)
 Say:
-- "To sum up: synthetic data with zero patient leakage, 22 of 22 Phase 1 checks, 69 passing tests, Ablation B raises P0 recall to 0.951, the Proposed Framework reaches 96.8% P0 deadline success with 0 privacy violations, and CI is green on Python 3.11 and 3.12."
-- "We claim RRL/TRL 3-4: a lab-validated proof of concept. We do not claim live AWS deployment, clinical use or CD."
+- "To sum up: synthetic data with zero patient leakage, 24 of 24 Phase 1 checks, 94 passing tests, Ablation B raises P0 recall to 0.951, the Proposed Framework reaches 96.8% P0 deadline success with 0 privacy violations, and CI is green on Python 3.11 and 3.12."
+- "We claim RRL/TRL 3-4: a lab-validated proof of concept. The Lane A MVP runs in one lab AWS account. We do not claim TRL 5+, clinical use or CD."
 - "Thank you. We can take questions."
 
 ---
@@ -192,7 +192,7 @@ Keep answers short. Use this quick reference:
 
 | Likely question | Short answer |
 |---|---|
-| Is this deployed on AWS? | No. AWS is the target architecture. The current proof of concept runs locally in Python. |
+| Is this deployed on AWS? | The Lane A MVP runs in one lab AWS account (ap-south-1) with synthetic data. This is RRL/TRL 3-4 lab validation, not a TRL 5+ production deployment. |
 | Are these real patient records? | No. All data is synthetic from Synthea. |
 | Is TRL 5 claimed? | No. We claim TRL/RRL 3-4 only: lab-validated proof of concept. |
 | Do you have CD? | No. CI only: GitHub Actions runs tests on Python 3.11 and 3.12. No auto-deploy. |
@@ -200,7 +200,7 @@ Keep answers short. Use this quick reference:
 | Are MTTR and SLA real cloud times? | No. They come from a simulation model in `orchestrator/evaluation.py`. |
 | How do you prevent label leakage? | Leakage guard on model features, routing view strips truth fields, and `assert_rule_isolation` passes when truth is poisoned. |
 | What is the main result? | Proposed Framework: 0 privacy violations, 96.8% P0 deadline success, 37.70 min mean MTTR overall, 100% recovery success. |
-| What remains open? | AWS deployment, live latency measurement, masked-class precision, Excel/Word packet, guide signature and in-person attendance on 9 January 2027. |
+| What remains open? | Live AWS latency and SLA measurement, masked-class precision, Excel/Word packet, guide signature and in-person attendance on 9 January 2027. |
 
 Close line (any member):
 - "Thank you. We are ready for questions and feedback."
@@ -211,7 +211,7 @@ Close line (any member):
 
 - [ ] Each speaker knows their own segment and speaks only in their slot.
 - [ ] Terminal is at repo root; Python environment is active.
-- [ ] Browser tab shows green CI run `51241413455` (Python 3.11 and 3.12).
+- [ ] Browser tab shows green CI run `51728277241` (Python 3.11 and 3.12).
 - [ ] `docs/review1/EXCEL_PASTE_TABLES.md` is open as fallback.
 - [ ] No secrets, `.env` files, `phi_key_map.csv` or personal paths on screen.
 - [ ] Say "simulated" when showing MTTR, latency or SLA numbers.

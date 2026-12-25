@@ -2,14 +2,14 @@
 
 **Project:** Clinical-Urgency and Privacy-Aware Agentic AI-Based Cloud Data Pipeline Orchestrator for Autonomous Failure Recovery
 **Team:** Prashil Singh, Shreya Tiwari, Bhargavi Singh - SRM IST, Department of Networking and Communications
-**Supervisor:** Dr. Banu Priya P | **Review 1:** 9 January 2027 | **Target:** RRL/TRL 3-4
+**Supervisor:** Dr. Banu Priya P | **Review 1:** 9 January 2027 | **Target:** TRL 2 -> TRL 4 (RRL 3-4)
 
 How to use: select the table in Markdown preview or copy the cells into Excel. Paste with "Match Destination Formatting" or use "Text to Columns" on comma-separated rows. All numbers are from seed 42 runs tracked in this repository.
 
 **Important notes before pasting:**
 - All data is synthetic (Synthea). No real patient data is used.
 - MTTR, latency and SLA numbers are **simulated assumptions** from `orchestrator/evaluation.py`, not live AWS measurements.
-- `orchestrator/benchmark.py` adds `ingestion_lag_hours` to the **18 stale rows** (48-167 h lag). The Phase 1 queue backlog does not include this field by default. All 18 stale rows are detected (18/18).
+- Phase 1 `build_queue_backlog` exports `ingestion_lag_hours` for every queue message (**3,000/3,000**): 1.00-6.99 h for normal rows and 48-167 h for the 18 stale rows. `orchestrator/benchmark.py` keeps the exported value and fills it only for old backlogs or fixtures. All 18 stale rows are detected (18/18).
 - CI only: GitHub Actions runs pytest on Python 3.11 and 3.12. There is no CD or automatic AWS deployment.
 - RRL/TRL claim: **3-4 only** (lab-validated proof of concept, synthetic data). Not TRL 5+; not clinical deployment.
 
@@ -32,9 +32,9 @@ How to use: select the table in Markdown preview or copy the cells into Excel. P
 | US-11 | E5 Privacy gate | As a compliance officer, I need a hard gate so that unauthorized or unencrypted records never pass | Deny-by-default frozen request; no override; 35 blocked; 0 violations in Proposed Framework | Must | Prashil | Done |
 | US-12 | E6 Benchmark | As a reviewer, I need a fair 4-configuration comparison so that each component's value is clear | 5 trials, same workload/failures/budget; FIFO, generic, priority-only, Proposed; CSV/JSONL exports | Must | Shreya | Done |
 | US-13 | E6 Rule isolation | As a reviewer, I need proof that truth fields do not enter routing so that results are honest | `assert_rule_isolation` PASS; routing identical when truth fields are poisoned | Must | Shreya | Done |
-| US-14 | E6 Tests and CI | As a developer, I need tests and CI so that changes stay safe | 69 pytest tests pass locally; GitHub Actions green on Python 3.11 and 3.12 | Must | Shreya | Done |
+| US-14 | E6 Tests and CI | As a developer, I need tests and CI so that changes stay safe | 94 pytest tests pass locally; GitHub Actions green on Python 3.11 and 3.12 | Must | Shreya | Done |
 | US-15 | E6 Audit | As a mentor, I need an action log so that each member's contribution is visible | Actor rows for Prashil, Shreya, Bhargavi in `ACTION_LOG.md`; `--actor` and `SYNTHEA_ACTOR` documented | Must | Shreya | Done |
-| US-16 | E7 AWS target | As a cloud architect, I need the local pipeline mapped to AWS so that the next phase can deploy it | Target design: S3 input/processed/invalid/backup, Step Functions, Lambda, DynamoDB status; not deployed yet | Should | Prashil | Planned |
+| US-16 | E7 AWS target | As a cloud architect, I need the local pipeline mapped to AWS so that the next phase can deploy it | Lane A MVP: S3 input/processed/invalid/backup, Step Functions, Lambda, DynamoDB status deployed in one lab AWS account; lab validation only (no TRL 5+ claim) | Should | Prashil | Done (Lane A MVP) |
 | US-17 | E7 Live metrics | As a researcher, I need measured latency and SLA so that later results are not only simulated | Deploy and measure on AWS; replace timing model values with live runs | Should | Shreya | Planned |
 | US-18 | E7 Review packet | As a team, we need signed forms and rehearsal so that Review 1 is ready on 9 January 2027 | Excel/Word packet synced; guide signature; in-person attendance; 20-min rehearsal on 8 January 2027 | Must | All | Open (outside git) |
 
@@ -49,15 +49,15 @@ Estimate unit: story points (1 SP = about half a day). Sprint window: 23 Decembe
 | SB-01 | Generate Synthea cohort (seed 42) and record counts | Prashil | 3 | Done | 1,133 patients; 68,840 encounters; `docs/EXPERIMENT_SUMMARY.md` |
 | SB-02 | Dataset build: joins, labels, PHI fields, research subset, patient-grouped split | Prashil | 8 | Done | 57,035 / 11,805 rows; 0 patient overlap |
 | SB-03 | Failure injection and 3,000-message queue backlog | Prashil | 5 | Done | 1,417 corrupted test rows (12%); 72 corrupted backlog messages |
-| SB-04 | Verification script and experiment summary | Shreya | 5 | Done | 22/22 checks pass; `verify_dataset.py` |
+| SB-04 | Verification script and experiment summary | Shreya | 5 | Done | 24/24 checks pass; `verify_dataset.py` |
 | SB-05 | Gitignore, audit trail and actor protocol | Shreya | 3 | Done | `ACTION_LOG.md`; `pipeline/audit.py` |
 | SB-06 | Ablation A/B training, constrained threshold, slice metrics, plots | Bhargavi | 8 | Done | `train_model.py`; `docs/MODEL_RESULTS.md`; LR B selected |
 | SB-07 | 7-class detector, recovery plans, post-recovery verification | Bhargavi | 5 | Done | `detection/`, `recovery/`, `verification/` |
 | SB-08 | Priority scoring and hard privacy gate | Prashil | 5 | Done | `priority/scoring.py`; `privacy/policy.py`; 0 violations in Proposed |
 | SB-09 | Benchmark workload and 4-configuration 5-trial evaluation | Shreya | 8 | Done | `orchestrator/benchmark.py`, `evaluation.py`; `docs/EXPERIMENT_RESULTS_PHASE2.*` |
-| SB-10 | Unit tests and GitHub Actions CI | Shreya | 5 | Done | 69 tests; green on Python 3.11 and 3.12; CI only, no CD |
+| SB-10 | Unit tests and GitHub Actions CI | Shreya | 5 | Done | 94 tests; green on Python 3.11 and 3.12; CI only, no CD |
 | SB-11 | Review 1 docs, demo script and Excel tables | All | 5 | Done | `docs/review1/` |
-| SB-12 | AWS deployment: S3 buckets, Step Functions, Lambda, DynamoDB | Prashil | 13 | Planned | Not started; target design only |
+| SB-12 | AWS deployment: S3 buckets, Step Functions, Lambda, DynamoDB (Lane A MVP) | Prashil | 13 | Done | Lane A MVP deployed in one lab AWS account (ap-south-1); lab validation only |
 | SB-13 | Live AWS latency and SLA measurement | Shreya | 8 | Planned | Not started; current figures are simulated |
 | SB-14 | Excel/Word packet, Project Validation Form signature, rehearsal | All | 3 | Open (outside git) | Due before 9 January 2027; in-person attendance mandatory |
 
@@ -153,7 +153,7 @@ Estimate unit: story points (1 SP = about half a day). Sprint window: 23 Decembe
 | Resource budget | Per-action retry limit from `recovery.plans.MAX_ATTEMPTS_BY_ACTION` (max 3 attempts), identical for all configurations |
 | Rule isolation | PASS: routing output identical when ground truth, corruption flags and Phase 1 rule fields are poisoned |
 | Timing caveat | MTTR, latency and SLA are simulated assumptions for relative comparison, not measured AWS latencies |
-| Stale-row telemetry note | `orchestrator/benchmark.py` adds `ingestion_lag_hours` to the 18 stale rows (48-167 h lag); Phase 1 base queue rows lack this field; detection is 18/18 |
+| Stale-row telemetry note | Phase 1 `build_queue_backlog` exports `ingestion_lag_hours` for all 3,000 messages (3,000/3,000); 1.00-6.99 h normal, 48-167 h for the 18 stale rows; benchmark keeps the exported value and fills only old backlogs; detection is 18/18 |
 | Privacy gate scope | Only Proposed Framework runs the hard gate; other configurations run without a gate so violations can be measured |
 | Source | `docs/EXPERIMENT_RESULTS_PHASE2.md`, `.csv`, `.jsonl`; generated by `SYNTHEA_ACTOR=Shreya python evaluate_recovery.py --trials 5 --seed 42 --actor Shreya` |
 
@@ -174,9 +174,9 @@ Estimate unit: story points (1 SP = about half a day). Sprint window: 23 Decembe
 | Research subset | 17,069 records / 283 patients (25.0%) |
 | Queue backlog messages | 3,000 (P0 600, P1 900, P2 1,500) |
 | Benchmark failure-class messages | 132 across 7 classes (plus 15 policy-only privacy payloads) |
-| Phase 1 verification | 22/22 checks PASS |
-| Phase 2 unit tests | 69 passed |
-| CI | GitHub Actions green on Python 3.11 and 3.12 (run 51241413455 on main merge 1dd4eff); CI only, no CD |
+| Phase 1 verification | 24/24 checks PASS |
+| Phase 2 unit tests | 94 passed |
+| CI | GitHub Actions green on Python 3.11 and 3.12 (run 51728277241 on main merge b7a8457); CI only, no CD |
 
 ---
 
@@ -184,9 +184,9 @@ Estimate unit: story points (1 SP = about half a day). Sprint window: 23 Decembe
 
 | Claim | Status | Evidence / limit |
 |---|---|---|
-| RRL/TRL 3-4: lab-validated proof of concept | Yes | 22/22 Phase 1 checks; 69 tests; 5-trial rule-isolated replay; Ablation A vs B |
+| RRL/TRL 3-4: lab-validated proof of concept | Yes | 24/24 Phase 1 checks; 94 tests; 5-trial rule-isolated replay; Ablation A vs B |
 | Synthetic data only | Yes | Synthea seed 42; no real PHI; de-identified research subset; local key map gitignored |
-| Live AWS validation (TRL 5+) | No | S3, Step Functions, Lambda, DynamoDB are target design only; not deployed |
+| Live AWS validation (TRL 5+) | No | Lane A MVP is deployed in one lab AWS account (ap-south-1) with synthetic data; lab validation only, not a TRL 5+ operational claim |
 | Clinical deployment | No | Out of scope at this stage |
 | CI | Yes | GitHub Actions `ci`: pytest on Python 3.11 and 3.12 |
 | CD | No | No deployment automation; do not claim CD |

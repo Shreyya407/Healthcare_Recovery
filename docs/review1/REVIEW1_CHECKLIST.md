@@ -4,7 +4,7 @@
 **Team:** Prashil Singh, Shreya Tiwari, Bhargavi Singh - SRM IST, Department of Networking and Communications
 **Supervisor:** Dr. Banu Priya P
 **Review 1:** 9 January 2027
-**Target:** RRL/TRL 3-4 (lab-validated proof of concept, synthetic data only)
+**Target:** TRL 2 -> TRL 4 (RRL 3-4), lab-validated proof of concept, synthetic data only
 
 Related files in this folder:
 - `docs/review1/DEMO_SCRIPT_20MIN.md` - 20-minute presentation and live demo script (3 speakers)
@@ -25,7 +25,7 @@ Full paste-ready table: `docs/review1/EXCEL_PASTE_TABLES.md`, section 1. Summary
 | E4 Failure detection and recovery | Detect failures and recover data automatically | Detect 7 failure classes; map to recovery actions; verify recovered records | Done for local replay (Phase 2) |
 | E5 Priority and hard privacy gate | Rank by clinical impact and block policy violations | Deterministic priority score; deny-by-default privacy gate; zero violations in Proposed Framework | Done (Phase 2) |
 | E6 Evaluation, audit and CI | Prove results, actions and repeatability | Rule-isolated 4-configuration replay; 5 trials; audit log; pytest and GitHub Actions CI | Done (Phase 2) |
-| E7 AWS deployment target | Map the local pipeline to AWS services | S3 buckets, Step Functions, Lambda, DynamoDB status table, deployed demo | Planned - not deployed at Review 1 |
+| E7 AWS deployment target | Map the local pipeline to AWS services | S3 buckets, Step Functions, Lambda, DynamoDB status table, Lane A MVP | Lane A MVP deployed in one lab AWS account (ap-south-1); lab validation only (RRL 3-4), no TRL 5+ claim |
 
 ---
 
@@ -38,15 +38,15 @@ Full paste-ready table: `docs/review1/EXCEL_PASTE_TABLES.md`, section 2. Estimat
 | SB-01 | Generate Synthea cohort (seed 42) and document counts | Prashil | 3 | Done |
 | SB-02 | Build dataset: joins, labels, PHI fields, research subset, patient-grouped split | Prashil | 8 | Done |
 | SB-03 | Deterministic failure injection (4 base types, 12% of test) and queue backlog | Prashil | 5 | Done |
-| SB-04 | Verification script and summary (22/22 checks pass) | Shreya | 5 | Done |
+| SB-04 | Verification script and summary (24/24 checks pass) | Shreya | 5 | Done |
 | SB-05 | Gitignore, audit log and actor protocol | Shreya | 3 | Done |
 | SB-06 | Train Ablation A and B models, constrained threshold, slice metrics, plots | Bhargavi | 8 | Done |
 | SB-07 | 7-class failure detector, recovery plans and post-recovery verification | Bhargavi | 5 | Done |
 | SB-08 | Priority scoring engine and hard privacy policy gate | Prashil | 5 | Done |
 | SB-09 | Benchmark workload, 4-configuration 5-trial evaluation and exports | Shreya | 8 | Done |
-| SB-10 | Unit tests (69 passing) and GitHub Actions CI (Python 3.11 and 3.12) | Shreya | 5 | Done |
+| SB-10 | Unit tests (94 passing) and GitHub Actions CI (Python 3.11 and 3.12) | Shreya | 5 | Done |
 | SB-11 | Review 1 documents, demo script and Excel tables | All | 5 | Done (this pack) |
-| SB-12 | AWS deployment: S3, Step Functions, Lambda, DynamoDB | Prashil / All | 13 | Planned (not started) |
+| SB-12 | AWS deployment: S3, Step Functions, Lambda, DynamoDB (Lane A MVP) | Prashil / All | 13 | Done (Lane A MVP in lab account) |
 | SB-13 | Live AWS latency and SLA measurement | Shreya | 8 | Planned (not started) |
 | SB-14 | Excel/Word review packet, Project Validation Form signature, rehearsal | All | 3 | Open (outside git) |
 
@@ -84,7 +84,7 @@ Note: 9 January 2027 is Review 1 day (in-person attendance required). Use 8 Janu
 
 ### 4.1 Target cloud architecture and current lab evidence
 
-The table separates the **AWS target design** from what is **implemented in this repository at Review 1**. AWS components are planned; they are not deployed yet. Do not present them as live.
+The table separates the **AWS target design** from what is **implemented at Review 1**. The Lane A MVP is deployed in one lab AWS account (ap-south-1) for lab validation and the Review 1 demo. Other AWS features remain target design. Keep the RRL 3-4 lab scope; do not claim TRL 5+.
 
 | Layer | AWS target design | Implemented at Review 1 (lab proof of concept) | Status |
 |---|---|---|---|
@@ -120,7 +120,7 @@ The table separates the **AWS target design** from what is **implemented in this
 | FR-5 | The Proposed Framework shall block unauthorized or unencrypted delivery | Privacy violations = 0, blocked = 35; unit tests |
 | FR-6 | The system shall recover auto-recoverable failures and verify results | Recovery success 100% (100/100 verified); checksum match 100% |
 | FR-7 | Repeated runs with the same seed shall give the same results | Determinism tests; 5-trial benchmark seed 42 |
-| FR-8 | The repository shall run tests in CI on Python 3.11 and 3.12 | GitHub Actions run `51241413455` on `main` (merge `1dd4eff`) |
+| FR-8 | The repository shall run tests in CI on Python 3.11 and 3.12 | GitHub Actions run `51728277241` on `main` (merge `b7a8457`) |
 
 ### 4.4 Non-functional requirements
 
@@ -141,9 +141,9 @@ The table separates the **AWS target design** from what is **implemented in this
 | Patient-grouped split | 57,035 train / 11,805 test rows; 906 / 227 patients; 0 overlap | Phase 1 verification |
 | Failure injection | 1,417 / 11,805 test rows (12.00%): masked class 496, stale 355, vital dropout 283, format anomaly 283 | `docs/EXPERIMENT_SUMMARY.md` |
 | Research subset | 17,069 records / 283 patients (25%); De-identified; no leaked IDs | Phase 1 verification |
-| Phase 1 verification | **22/22 checks pass** | `python verify_dataset.py`; `docs/EXPERIMENT_SUMMARY.md` section 8 |
-| Phase 2 unit tests | **69 passing** locally and in CI | `python -m pytest -q`; GitHub Actions `ci` workflow |
-| CI status | Green on Python 3.11 and 3.12 for `main` merge `1dd4eff` | Run `51241413455`: https://github.com/Shreyya407/Healthcare_Recovery/actions/runs/51241413455 |
+| Phase 1 verification | **24/24 checks pass** | `python verify_dataset.py`; `docs/EXPERIMENT_SUMMARY.md` section 8 |
+| Phase 2 unit tests | **94 passing** locally and in CI | `python -m pytest -q`; GitHub Actions `ci` workflow |
+| CI status | Green on Python 3.11 and 3.12 for `main` merge `b7a8457` | Run `51728277241`: https://github.com/Shreyya407/Healthcare_Recovery/actions/runs/51728277241 |
 | CI vs CD | CI only: tests run on push and pull request. No automated deployment (CD) exists. | `.github/workflows/ci.yml` |
 
 ### 5.2 Test case highlights
@@ -198,7 +198,7 @@ Validation constraint: P0 recall >= 0.75, then maximize P0 F1. Selection: highes
 
 - Rule isolation: **PASS**. Routing output is identical when evaluation truth is poisoned.
 - Simulation assumptions: 0.05 min service time per message with +/-20% jitter; recovery adds 2-3 min per record; evaluation-only SLA: P0 = 1 h, P1 = 1.5 h, P2 = 4 h. These are simulated minutes, not measured AWS latencies.
-- Benchmark note: `orchestrator/benchmark.py` adds `ingestion_lag_hours` to the 18 stale rows (48-167 h lag). Phase 1 base queue rows do not include this field by default.
+- Queue telemetry note: Phase 1 `build_queue_backlog` exports `ingestion_lag_hours` for every message (3,000/3,000): 1.00-6.99 h for normal rows and 48-167 h for the 18 stale-timestamp rows. `orchestrator/benchmark.py` keeps the exported value and fills it only for old backlogs or fixtures that lack it. The detector flags lag > 24 h and detects 18/18 stale rows; `ingestion_lag_hours` is forbidden as a model feature.
 - Reproduce: `SYNTHEA_ACTOR=Shreya python evaluate_recovery.py --trials 5 --seed 42 --actor Shreya`.
 - Full output: `docs/EXPERIMENT_RESULTS_PHASE2.md`, `.csv`, `.jsonl`.
 
@@ -207,20 +207,20 @@ Validation constraint: P0 recall >= 0.75, then maximize P0 F1. Selection: highes
 ## 6. Sprint retrospective
 
 ### What went well
-- Phase 1 checks passed 22/22 on the first verified run; patient leakage stayed at zero.
+- Phase 1 checks pass 24/24 on the current run; patient leakage stayed at zero.
 - The ablation was clear: Ablation B raised corrupted P0 recall from 0.820 to 0.951 and P0 PR-AUC from 0.083 to 0.731.
 - Rule isolation was proved by test, not just by inspection: poisoning truth fields did not change routing.
 - Hard privacy gate gave 0 privacy violations in the Proposed Framework, with 35 payloads blocked.
-- CI ran all 69 tests on Python 3.11 and 3.12, and all runs were green at merge.
+- CI ran all 94 tests on Python 3.11 and 3.12, and all runs were green at merge.
 - Every script recorded an actor and an audit row; evidence was easy to trace.
 
 ### What did not go well
 - Masked-class rows still hurt P0 precision. The recall-first Logistic Regression has precision 0.106 on corrupted rows.
-- Phase 1 queue rows lacked `ingestion_lag_hours`; the benchmark had to add it for the 18 stale rows. Live ingestion must supply this field.
+- Phase 1 queue rows now export `ingestion_lag_hours` for all messages (3,000/3,000); older backlogs lack the field, so the benchmark still has a fallback fill. Live ingestion must supply this field.
 - Timing and SLA numbers are simulated, not measured on AWS.
 - SHAP was not available; permutation importance was used instead.
 - PR #2 was merged on GitHub before the branch rebase and the Review 1 pack were finished, so the review pack needs its own follow-up change.
-- Only CI exists. No CD pipeline and no live AWS deployment exist yet.
+- Only CI exists. No CD pipeline exists. Lane A runs in a lab AWS account, not a production environment.
 
 ### Lessons learned
 - Put leakage tests next to routing and model input, not only in review notes.
@@ -234,8 +234,8 @@ Validation constraint: P0 recall >= 0.75, then maximize P0 F1. Selection: highes
 2. Sync `docs/EXPERIMENT_RESULTS_PHASE2.csv` and the tables in this folder into the Word/Excel review packet.
 3. Get the guide signature on the Project Validation Form and confirm in-person attendance for 9 January 2027.
 4. Run the full 20-minute rehearsal on 8 January 2027.
-5. After Review 1: deploy the S3 -> Step Functions -> Lambda -> DynamoDB target, measure live latency, and retrain with calibration data to improve masked-class precision.
-6. Add `ingestion_lag_hours` to the Phase 1 ingestion output.
+5. After Review 1: measure live AWS latency and SLA on the Lane A stack, harden it, and retrain with calibration data to improve masked-class precision.
+6. Keep `ingestion_lag_hours` in the Phase 1 queue output and supply it from live ingestion.
 
 ---
 
@@ -243,18 +243,18 @@ Validation constraint: P0 recall >= 0.75, then maximize P0 F1. Selection: highes
 
 **Declaration for Review 1 (9 January 2027):**
 
-> This project claims **RRL/TRL 3-4 only**. We have a laboratory-validated proof of concept with synthetic data. The pipeline, ML urgency model, 7-class failure detector, recovery plans, priority scoring and hard privacy gate run and pass 22/22 Phase 1 checks and 69 Phase 2 tests. The four-configuration replay is rule-isolated and repeatable with seed 42.
+> This project claims **RRL/TRL 3-4 only** (target: TRL 2 -> TRL 4). We have a laboratory-validated proof of concept with synthetic data. The pipeline, ML urgency model, 7-class failure detector, recovery plans, priority scoring and hard privacy gate run and pass 24/24 Phase 1 checks and 94 Phase 2 tests. The four-configuration replay is rule-isolated and repeatable with seed 42.
 >
-> The system is **not TRL 5 or higher**. It has **not** been tested in a relevant live cloud environment, with real patient data, or in clinical deployment. Latency, MTTR and SLA figures come from a timing model, not AWS measurements. The AWS architecture (S3, Step Functions, Lambda, DynamoDB) is the target design and is not deployed.
+> The system is **not TRL 5 or higher**. The Lane A MVP runs in one lab AWS account (ap-south-1) with synthetic data for lab validation; this is not a relevant operational environment and does not support a TRL 5+ claim. It has **not** been tested with real patient data or in clinical deployment. Latency, MTTR and SLA figures come from a timing model, not AWS production measurements.
 >
 > **CI only, no CD:** GitHub Actions runs `pytest` on Python 3.11 and 3.12 for pushes and pull requests. There is no automated deployment to AWS, no infrastructure-as-code pipeline, and no production release process.
 
 | Item | Claimed? | Evidence / limit |
 |---|---|---|
-| Lab-validated proof of concept (synthetic data) | Yes | 22/22 Phase 1 checks, 69 tests, 5-trial benchmark |
+| Lab-validated proof of concept (synthetic data) | Yes | 24/24 Phase 1 checks, 94 tests, 5-trial benchmark |
 | Analytical and experimental proof of concept (TRL 3) | Yes | Ablation A vs B, constrained threshold, slice metrics |
 | Component validation in lab (TRL 4) | Yes | Detection, recovery, priority, privacy gate tested in replay |
-| Live AWS environment validation (TRL 5) | No | Target architecture only; not deployed |
+| Live AWS environment validation (TRL 5) | No | Lane A MVP deployed in one lab account with synthetic data; lab validation only, not TRL 5 operational validation |
 | Clinical or real-PHI deployment | No | Synthetic data only; prohibited at this stage |
 | CI pipeline | Yes | GitHub Actions `ci` workflow, Python 3.11 and 3.12 |
 | CD pipeline | No | No deployment automation; do not claim CD |
@@ -289,4 +289,4 @@ The Project Validation Form is not stored in this repository. Handle it outside 
 | Excel paste tables | `docs/review1/EXCEL_PASTE_TABLES.md` | Ready |
 | Project Validation Form | Paper form, outside git | Open - guide signature and in-person attendance needed |
 | Excel/Word review packet | Outside git | Open - sync and format before 9 January 2027 |
-| Live AWS deployment / rehearsal | Outside git | Open - planned for next phase; rehearse with local demo |
+| Live AWS deployment / rehearsal | Outside git (Lane A stack in lab account) | Lane A MVP deployed; Stage 1 local demo plus rehearsal on 8 January are outside git |
