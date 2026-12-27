@@ -136,9 +136,10 @@ the matching `success` rows as each step executes.
 | 87 | 2026-12-25T05:19:20.160Z | run-20261225T051920-9f2645 | Prashil | manual_docs | Review 1 final alignment: update tracked docs to current merged main state |  | success | Text/table fixes only: 94 pytest tests; 24/24 verify checks; ingestion_lag_hours 3000/3000 and 18/18 stale de… |
 | 88 | 2026-12-25T06:10:31.179Z | run-20261225T061031-83f22c | Prashil | manual_docs | Added Lane B FastAPI backend (api/main.py), Streamlit dashboard (dashboard/app.py), Docke… | pytest baseline 94 -> 105 (11 new API tests) | success | Lane B branch feat/lane-b-dashboard-and-api; text/code only; no AWS changes; synthetic data only; TRL 2 -> TR… |
 | 89 | 2026-12-27T07:10:12.842Z | run-20261227T071012-d42f63 | Prashil | manual_docs | Added Amplify + Cognito operator webapp scaffold (webapp/), optional Cognito JWT guard (a… |  | success | Synthetic data only; TRL 2->4 (RRL 3-4); AUTH_REQUIRED=false default; VITE_AUTH_MODE=cognito default with loc… |
-| 90 | 2026-12-27T09:18:13.445Z | run-20261227T091813-9843d0 | Prashil | train | train_model.py --seed 42 --actor Prashil | train_split=57035; fit=47797; val=9238; test=11805; corrupted_test=14… | success | model_version=urgency-model-v2.0.0; feature_schema_hash=5a6afb85502ecf81; calibration=isotonic; thresholds={"… |
-| 91 | 2026-12-27T09:19:03.473Z | run-20261227T091903-993f9f | Prashil | evaluate | evaluate_recovery.py --trials 5 --seeds 42,43,44 --escalation True --actor Prashil | messages=3000; failure_messages=132; auto_recoverable=100; trials=5; … | success | rule_isolation=PASS; privacy_violations_proposed=0; privacy_violations_proposed_multiseed_total=0; privacy_vi… |
-| 92 | 2026-12-27T09:20:11.784Z | run-20261227T092011-982e58 | Prashil | implementation | feat/ml-model-improvements: masked-aware features, calibration, per-tier thresholds, two-… | train=57035; test=11805; corrupted_test=1417; seeds=42,43,44; trials=5 | success | Synthetic data only (Synthea seed 42); TRL 2->TRL 4 (RRL 3-4); CI-only; model_version=urgency-model-v2.0.0; f… |
+| 90 | 2026-12-27T09:20:11.784Z | run-20261227T092011-982e58 | Prashil | implementation | feat/ml-model-improvements: masked-aware features, calibration, per-tier thresholds, two-… | train=57035; test=11805; corrupted_test=1417; seeds=42,43,44; trials=5 | success | Synthetic data only (Synthea seed 42); TRL 2->TRL 4 (RRL 3-4); CI-only; model_version=urgency-model-v2.0.0; f… |
+| 91 | 2026-12-27T18:43:15.757Z | run-20261227T184315-76a307 | Prashil | implementation | feat/ml-model-improvements: restore precision-weighted selection (decision_tree) without … | train=57035; test=11805; corrupted_test=1417; seeds=42,43,44; trials=5 | success | Synthetic data only (Synthea seed 42); TRL 2->TRL 4 (RRL 3-4); selected=decision_tree corrupted P0 precision=… |
+| 92 | 2026-12-27T19:12:21.744Z | run-20261227T191221-7f6880 | Prashil | train | train_model.py --seed 42 --actor Prashil | train_split=57035; fit=47797; val=9238; test=11805; corrupted_test=14… | success | model_version=urgency-model-v2.0.0; feature_schema_hash=5a6afb85502ecf81; calibration=isotonic; thresholds={"… |
+| 93 | 2026-12-27T19:13:14.703Z | run-20261227T191314-923401 | Prashil | evaluate | evaluate_recovery.py --trials 5 --seeds 42,43,44 --escalation True --actor Prashil | messages=3000; failure_messages=132; auto_recoverable=100; trials=5; … | success | rule_isolation=PASS; privacy_violations_proposed=0; privacy_violations_proposed_multiseed_total=0; privacy_vi… |
 
 ## Summary table (paste-ready for the Excel experiment log)
 
@@ -234,9 +235,10 @@ the matching `success` rows as each step executes.
 | manual_docs | Prashil | success | 2026-12-25T05:19:20.160Z | README.md; docs/review1/REVIEW1_CHECKLIST.md; docs/review1/EXCEL_PASTE_TABLES.md; docs/review1/DEMO_SCRIPT_20MIN.md |
 | manual_docs | Prashil | success | 2026-12-25T06:10:31.179Z | pytest baseline 94 -> 105 (11 new API tests) |
 | manual_docs | Prashil | success | 2026-12-27T07:10:12.842Z | Synthetic data only; TRL 2->4 (RRL 3-4); AUTH_REQUIRED=false default; VITE_AUTH_MODE=cognito default with local_demo fa… |
-| train | Prashil | success | 2026-12-27T09:18:13.445Z | train_split=57035; fit=47797; val=9238; test=11805; corrupted_test=1417 |
-| evaluate | Prashil | success | 2026-12-27T09:19:03.473Z | messages=3000; failure_messages=132; auto_recoverable=100; trials=5; seeds=3; recovered: fifo=0 vs proposed=100; p0_in_… |
 | implementation | Prashil | success | 2026-12-27T09:20:11.784Z | train=57035; test=11805; corrupted_test=1417; seeds=42,43,44; trials=5 |
+| implementation | Prashil | success | 2026-12-27T18:43:15.757Z | train=57035; test=11805; corrupted_test=1417; seeds=42,43,44; trials=5 |
+| train | Prashil | success | 2026-12-27T19:12:21.744Z | train_split=57035; fit=47797; val=9238; test=11805; corrupted_test=1417 |
+| evaluate | Prashil | success | 2026-12-27T19:13:14.703Z | messages=3000; failure_messages=132; auto_recoverable=100; trials=5; seeds=3; recovered: fifo=0 vs proposed=100; p0_in_… |
 
 ### Runs recorded
 
@@ -290,8 +292,9 @@ the matching `success` rows as each step executes.
 | run-20261225T051920-9f2645 | 1 |
 | run-20261225T061031-83f22c | 1 |
 | run-20261227T071012-d42f63 | 1 |
-| run-20261227T091813-9843d0 | 1 |
-| run-20261227T091903-993f9f | 1 |
 | run-20261227T092011-982e58 | 1 |
+| run-20261227T184315-76a307 | 1 |
+| run-20261227T191221-7f6880 | 1 |
+| run-20261227T191314-923401 | 1 |
 
-_Generated by `pipeline/audit.py` on 2026-12-27T09:20:11.796Z (92 records)._
+_Generated by `pipeline/audit.py` on 2026-12-27T19:14:35.613Z (93 records)._

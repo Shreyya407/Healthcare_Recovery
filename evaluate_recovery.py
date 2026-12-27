@@ -159,6 +159,22 @@ def _write_markdown(
     fifo = configs[FIFO_BASELINE]
     labels = {cls: FAILURE_CLASS_LABELS[cls] for cls in FAILURE_CLASS_ORDER}
     summary = _model_metadata_summary(model_meta)
+    selected_metrics = model_meta.get("metrics") or {}
+    alternative = model_meta.get("recall_first_alternative") or {}
+    tradeoff_line = (
+        "Operating point: precision-weighted selection (highest corrupted P0 F1, then macro-F1, then recall). "
+        f"Corrupted P0 precision {float(selected_metrics.get('corrupted_test_p0_precision', 0.0)):.3f}, "
+        f"recall {float(selected_metrics.get('corrupted_test_p0_recall', 0.0)):.3f}, "
+        f"F1 {float(selected_metrics.get('corrupted_test_p0_f1', 0.0)):.3f}."
+    )
+    if alternative:
+        tradeoff_line += (
+            f" Recall-first alternative `{alternative.get('model', 'unknown')}`: "
+            f"corrupted P0 recall {float(alternative.get('corrupted_p0_recall', 0.0)):.3f}, "
+            f"precision {float(alternative.get('corrupted_p0_precision', 0.0)):.3f}, "
+            f"F1 {float(alternative.get('corrupted_p0_f1', 0.0)):.3f}. "
+            "The selected precision-weighted model has fewer false P0 alerts, so replay P0 placement and deadline success are better. The recall-first model is an ablation alternative only."
+        )
 
     lines = [
         "# Phase 2 experiment results: repeated-trial recovery evaluation",
@@ -174,6 +190,7 @@ def _write_markdown(
         f"`calibration={summary['calibration_method']}`, "
         f"`thresholds={json.dumps(summary['thresholds'])}`, `seed={results.get('run_metadata', {}).get('seed', meta['seed'])}`, "
         f"`uncertainty_escalation={escalation}`.",
+        tradeoff_line,
         "",
         f"Workload: Phase 1 queue backlog ({meta['total']} messages; {meta.get('base_corrupted', len(meta['corrupted_types']))} base corrupted rows). "
         f"Benchmark injections: {meta['injections']['network']} network, {meta['injections']['dependency']} resource-unavailability, "

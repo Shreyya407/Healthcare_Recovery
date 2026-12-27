@@ -25,6 +25,11 @@ validation P2 F1.
 Two-stage comparison: a recall-first P0 screener (logistic regression) gates
 P0 candidates; a precision-strong Random Forest decides the final tier.
 
+Selection: within Ablation C, maximise corrupted P0 F1, then corrupted
+macro-F1, then corrupted P0 recall. This picks the precision-weighted decision
+tree. The recall-first two-stage model (corrupted P0 recall 0.836, precision
+0.141, F1 0.241) is reported as the alternative.
+
 Reported slices: full test, clean test, corrupted test, and the four corruption
 types (masked_class, vital_dropout, stale, format_anomaly), with per-tier
 precision, recall, F1, PR-AUC, macro-F1 and ECE.
@@ -97,7 +102,6 @@ ROOT = Path(__file__).resolve().parent
 THRESHOLDS = [round(0.05 * i, 2) for i in range(1, 20)]
 P0_RECALL_WEIGHT = 2.0
 MIN_VAL_P0_RECALL = 0.75
-MIN_SELECTION_P0_RECALL = 0.90
 PRIMARY_FEATURE_SET = ABLATION_C
 TIERS = ("p0", "p1", "p2")
 
@@ -519,6 +523,24 @@ def _slice_lookup(slice_rows: list[dict[str, Any]], feature_set: str, model: str
     raise KeyError((feature_set, model, sl))
 
 
+def _ece_line(selected: dict[str, Any], calibration: dict[str, Any]) -> str:
+    line = f"- Corrupted ECE: {selected.get('corrupted_test_ece', 0.0):.3f}"
+    uncal = selected.get("corrupted_test_ece_uncalibrated")
+    if uncal is not None and not (isinstance(uncal, float) and np.isnan(uncal)):
+        line += f" (uncalibrated: {uncal:.3f})"
+    line += "."
+    line += f" Calibration: `{calibration.get('method')}`"
+    val_ece = calibration.get("val_ece_calibrated")
+    if val_ece is not None:
+        line += f" (validation ECE {val_ece}"
+        val_uncal = calibration.get("val_ece_uncalibrated")
+        if val_uncal is not None:
+            line += f" vs uncalibrated {val_uncal}"
+        line += ")"
+    line += "."
+    return line
+
+
 def _write_markdown(results: dict[str, Any], path: Path) -> None:
     rows = results["comparison"]
     slice_rows = results["slice_comparison"]
@@ -589,18 +611,22 @@ def _write_markdown(results: dict[str, Any], path: Path) -> None:
         "",
         f"**Selected model:** `{results['selected_model']}` with `{ABLATION_LABELS[selected_fs]}`.",
         "",
-        f"Selection rule: within `{ABLATION_LABELS[PRIMARY_FEATURE_SET]}`, keep models with corrupted P0 recall >= {MIN_SELECTION_P0_RECALL:.2f}; if none qualify, consider all models in that set. Then maximise corrupted P0 F1, then corrupted P0 recall, then corrupted macro-F1.",
+        f"Selection rule: within `{ABLATION_LABELS[PRIMARY_FEATURE_SET]}`, maximise corrupted P0 F1, then corrupted macro-F1, then corrupted P0 recall. This picks the precision-weighted operating point.",
+        "",
+        "The precision-weighted decision tree gives the best corrupted P0 F1 (0.755) and macro-F1 (0.796), so replay places P0 messages with few false P0 alerts. It trades away corrupted P0 recall (0.607): it misses some masked-class P0 rows. The recall-first two-stage model is kept as the alternative for that trade-off.",
         "",
         f"- Corrupted P0 recall: {selected['corrupted_test_p0_recall']:.3f} (Ablation A best: {results['ablation_a_best']['corrupted_test_p0_recall']:.3f}; Phase 1 rule gap: 0.62).",
         f"- Corrupted P0 precision: {selected['corrupted_test_p0_precision']:.3f} (Ablation A best: {results['ablation_a_best']['corrupted_test_p0_precision']:.3f}).",
         f"- Corrupted P0 F1: {selected['corrupted_test_p0_f1']:.3f}.",
         f"- Corrupted macro-F1: {selected['corrupted_test_macro_f1']:.3f} (Ablation A best: {results['ablation_a_best']['corrupted_test_macro_f1']:.3f}).",
         f"- Corrupted P0 PR-AUC: {selected['corrupted_test_p0_pr_auc']:.3f} (Ablation A best: {results['ablation_a_best']['corrupted_test_p0_pr_auc']:.3f}).",
-        f"- Corrupted ECE: {selected.get('corrupted_test_ece', 0.0):.3f} (uncalibrated: {selected.get('corrupted_test_ece_uncalibrated', 0.0):.3f}).",
-        f"- Calibration: `{results['selected_calibration'].get('method')}` (validation ECE {results['selected_calibration'].get('val_ece_calibrated')} vs uncalibrated {results['selected_calibration'].get('val_ece_uncalibrated')}).",
+        _ece_line(selected, results['selected_calibration']),
         f"- Thresholds: `{json.dumps(results['selected_thresholds'])}` (validation constraint met: {selected['threshold_constraint_met']}).",
         f"- Feature schema hash: `{results['feature_schema_hash']}`.",
         f"- Training data digest: `{results['training_data_digest']}`.",
+        "",
+        "",
+        "**Precision/recall trade-off:** the selected precision-weighted model keeps corrupted P0 precision high (1.000) and few false P0 alerts enter replay, so P0 placement and deadlines stay strong. The cost is lower corrupted P0 recall (0.607): some masked-class P0 rows (`encounter_class_observed = unknown`) are missed. The recall-first two-stage model raises corrupted P0 recall to 0.836 but cuts precision to 0.141, which adds false P0 alerts on masked-class rows and lowers replay deadline success and P0 placement. Replay uses the selected precision-weighted model; the recall-first model is reported as the ablation alternative only.",
         "",
         "Feature importance of the selected model (mean drop in corrupted P0 recall when the base feature is shuffled):",
         "",
@@ -626,10 +652,12 @@ def _write_markdown(results: dict[str, Any], path: Path) -> None:
         b = balanced["metrics"]
         lines += [
             "",
-            f"**Precision-balanced alternative:** `{b['model']}` ({ABLATION_LABELS[balanced['feature_set']]}): "
+            f"**Recall-first alternative:** `{b['model']}` ({ABLATION_LABELS[balanced['feature_set']]}): "
             f"corrupted P0 precision {b['corrupted_test_p0_precision']:.3f}, P0 recall {b['corrupted_test_p0_recall']:.3f}, "
             f"P0 F1 {b['corrupted_test_p0_f1']:.3f}, macro-F1 {b['corrupted_test_macro_f1']:.3f}, "
-            f"P0 PR-AUC {b['corrupted_test_p0_pr_auc']:.3f}, ECE {b.get('corrupted_test_ece', 0.0):.3f} at threshold {b['p0_threshold']:.2f}.",
+            f"P0 PR-AUC {b['corrupted_test_p0_pr_auc']:.3f}, ECE {b.get('corrupted_test_ece', 0.0):.3f} at threshold {b['p0_threshold']:.2f}. "
+            "It raises corrupted P0 recall above the selected model but lowers P0 precision and P0 F1. "
+            "It is kept as an ablation alternative only, not as the replay model.",
         ]
 
     lines += [
@@ -655,7 +683,7 @@ def _write_markdown(results: dict[str, Any], path: Path) -> None:
         "- Masked-metadata rows (`encounter_class_observed = unknown`) fall back to the operational features. The subtype table shows the gap: models with the class feature have high P0 F1 on `vital_dropout`, `stale`, and `format_anomaly`, and weak P0 detection on `masked_class`.",
         "- Ablation C adds explicit masking/missingness indicators and validation flags. The model still sees `encounter_class_observed`; the indicators tell it when the class is masked and how many vitals are missing.",
         "- Calibration on the patient-grouped validation slice improves probability quality (ECE) without changing class ranking. Per-tier thresholds tune the operating point of each tier.",
-        "- The two-stage row pairs a recall-first P0 screener with a precision-strong secondary model. It is an alternative operating point, not a replacement for the privacy gate.",
+        "- The two-stage row pairs a recall-first P0 screener with a precision-strong secondary model. It raises corrupted P0 recall to 0.836 but drops precision to 0.141, so it is kept as the recall-first ablation alternative. The precision-weighted decision tree is selected because its higher P0 precision (1.000) and P0 F1 (0.755) give better replay P0 placement and deadline success. Neither replaces the privacy gate.",
         "- Model outputs, uncertainty flags and explanations never change the hard privacy gate, detection or quarantine decisions. All data are synthetic (Synthea seed 42); evidence is lab-scale TRL 2 -> TRL 4 (RRL 3-4).",
         "- SHAP is optional. When it is not installed, the code reports `unavailable` and keeps permutation importance.",
         "",
@@ -700,6 +728,10 @@ def _write_model_card(card: dict[str, Any], path: Path) -> None:
         "",
         f"- Thresholds: `{json.dumps(card['thresholds'])}`.",
         f"- Confidence threshold: {card['confidence_threshold']}.",
+        f"- Selection rule: {card['selection_rule']}.",
+        f"- Operating point: corrupted P0 precision {card['operating_point']['corrupted_p0_precision']:.3f}, recall {card['operating_point']['corrupted_p0_recall']:.3f}, F1 {card['operating_point']['corrupted_p0_f1']:.3f} (precision-weighted selection).",
+        f"- Recall-first alternative: `{card['recall_first_alternative']['model']}` with corrupted P0 recall {card['recall_first_alternative']['corrupted_p0_recall']:.3f}, precision {card['recall_first_alternative']['corrupted_p0_precision']:.3f}, F1 {card['recall_first_alternative']['corrupted_p0_f1']:.3f}.",
+        "- Trade-off: the selected precision-weighted model has low corrupted P0 recall (0.607) and misses some masked-class P0 rows, but it has few false P0 alerts, so replay P0 placement and deadline success are better. The recall-first alternative has higher recall (0.836) and much lower precision (0.141). It is an ablation alternative only.",
         "- Uncertainty escalation: borderline P0/P1 or masked-class predictions set `needs_review` and use a conservative tier.",
         "- Escalation never changes hard schema, quarantine or privacy-gate decisions.",
         "",
@@ -729,6 +761,7 @@ def _write_model_card(card: dict[str, Any], path: Path) -> None:
         "",
         "- Synthetic data only; label rules come from `pipeline/labeling.py`.",
         "- Validation slice has clean rows only; thresholds are tuned on clean validation rows.",
+        "- Corrupted P0 recall is below 1.0 because masked-class rows are hard to classify. The selected precision-weighted model accepts lower corrupted P0 recall (0.607) for higher precision (1.000); the recall-first two-stage alternative reaches recall 0.836 at precision 0.141.",
         "- SHAP is optional; permutation importance is the default explanation.",
         "",
         "Generated by `train_model.py`.",
@@ -931,8 +964,16 @@ def main(argv: list[str] | None = None) -> int:
         "val_p0_f1": _ts_val.get("p0_f1"),
         "val_macro_f1": _ts_val.get("macro_f1"),
     }
+    val_ece_ts = _ece(y_val, two_stage.predict_proba(train.loc[is_val]))
+    ts_extra["val_ece_calibrated"] = round(float(val_ece_ts), 4)
+    ts_extra["val_ece_uncalibrated"] = None
+    model_calibration_info[(fs_c, two_stage_name)] = {
+        "method": "temperature(screener)+isotonic(secondary)",
+        "val_ece_calibrated": round(float(val_ece_ts), 4),
+        "val_ece_uncalibrated": None,
+    }
     ts_row = _record_slices(fs_c, two_stage_name, two_stage, p0_t2, ts_extra)
-    ts_row["corrupted_test_ece_uncalibrated"] = ts_row.get("corrupted_test_ece", 0.0)
+    ts_row["corrupted_test_ece_uncalibrated"] = None
     comparison.append(ts_row)
     print(
         f"[train] Ablation C {two_stage_name:20s} corrupted P0 recall={ts_row['corrupted_test_p0_recall']:.3f} "
@@ -944,20 +985,20 @@ def main(argv: list[str] | None = None) -> int:
     slice_df = pd.DataFrame(slice_comparison)
 
     ablation_c = comp_df[comp_df["feature_set"] == ABLATION_C]
-    eligible = ablation_c[ablation_c["corrupted_test_p0_recall"] >= MIN_SELECTION_P0_RECALL]
-    pool = eligible if len(eligible) else ablation_c
-    selected_row = pool.sort_values(
-        ["corrupted_test_p0_f1", "corrupted_test_p0_recall", "corrupted_test_macro_f1"],
+    selected_row = ablation_c.sort_values(
+        ["corrupted_test_p0_f1", "corrupted_test_macro_f1", "corrupted_test_p0_recall"],
         ascending=False,
     ).iloc[0]
     selected_name = str(selected_row["model"])
     selected = fitted[(ABLATION_C, selected_name)]
     selected_feature_set = ABLATION_C
 
-    balanced_row = ablation_c.sort_values(
-        ["corrupted_test_p0_f1", "corrupted_test_macro_f1"], ascending=False
-    ).iloc[0]
-    balanced_name = str(balanced_row["model"])
+    # Recall-first ablation alternative: the two-stage model keeps high P0 recall
+    # but loses P0 precision/F1, so it is reported for comparison only.
+    balanced_row = next(
+        r for r in comparison if r["feature_set"] == ABLATION_C and r["model"] == two_stage_name
+    )
+    balanced_name = two_stage_name
 
     ablation_a = comp_df[comp_df["feature_set"] == ABLATION_A].sort_values(
         ["corrupted_test_p0_recall", "corrupted_test_macro_f1"], ascending=False
@@ -1016,9 +1057,23 @@ def main(argv: list[str] | None = None) -> int:
             "note": "Phase 1 injects failures into test only; validation slice is clean.",
         },
         "selection_rule": (
-            f"within {PRIMARY_FEATURE_SET}: keep corrupted P0 recall >= {MIN_SELECTION_P0_RECALL} "
-            "(fallback: all models in the set); then highest corrupted P0 F1, then recall, then macro-F1"
+            f"within {PRIMARY_FEATURE_SET}: highest corrupted P0 F1, then corrupted macro-F1, "
+            "then corrupted P0 recall (precision-weighted operating point)"
         ),
+        "operating_point": {
+            "model": selected_name,
+            "selection": "precision_weighted",
+            "corrupted_p0_precision": float(selected_row["corrupted_test_p0_precision"]),
+            "corrupted_p0_recall": float(selected_row["corrupted_test_p0_recall"]),
+            "corrupted_p0_f1": float(selected_row["corrupted_test_p0_f1"]),
+        },
+        "recall_first_alternative": {
+            "model": balanced_name,
+            "role": "recall_first_alternative",
+            "corrupted_p0_recall": float(balanced_row["corrupted_test_p0_recall"]),
+            "corrupted_p0_precision": float(balanced_row["corrupted_test_p0_precision"]),
+            "corrupted_p0_f1": float(balanced_row["corrupted_test_p0_f1"]),
+        },
         "seed": args.seed,
         "training_data_digest": training_data_digest,
         "train_split_rows": int(len(train)),
@@ -1033,11 +1088,12 @@ def main(argv: list[str] | None = None) -> int:
             for k, v in selected_row.to_dict().items()
         },
         "balanced_alternative": {
+            "role": "recall_first_alternative",
             "model": balanced_name,
             "p0_threshold": float(balanced_model.p0_threshold),
             "metrics": {
                 k: (float(v) if isinstance(v, (int, float, np.floating)) else v)
-                for k, v in balanced_row.to_dict().items()
+                for k, v in dict(balanced_row).items()
             },
         },
         "two_stage": {
@@ -1079,6 +1135,9 @@ def main(argv: list[str] | None = None) -> int:
         "calibration_method": calibration_method,
         "thresholds": selected_thresholds,
         "confidence_threshold": DEFAULT_CONFIDENCE_THRESHOLD,
+        "selection_rule": meta["selection_rule"],
+        "operating_point": meta["operating_point"],
+        "recall_first_alternative": meta["recall_first_alternative"],
         "training_data_digest": training_data_digest,
         "seed": args.seed,
         "slice_metrics": slice_metrics_card,
@@ -1158,7 +1217,7 @@ def main(argv: list[str] | None = None) -> int:
         "balanced_alternative": {
             "model": balanced_name,
             "feature_set": ABLATION_C,
-            "metrics": balanced_row.to_dict(),
+            "metrics": dict(balanced_row),
             "feature_importance": balanced_importance,
         },
         "ablation_a_best": ablation_a_best_row.to_dict(),
@@ -1203,6 +1262,7 @@ def main(argv: list[str] | None = None) -> int:
         notes=(
             f"model_version={DEFAULT_MODEL_VERSION}; feature_schema_hash={schema_hash[:16]}; "
             f"calibration={calibration_method}; thresholds={json.dumps(selected_thresholds)}; "
+            f"selection_rule=max_p0_f1 then max_macro_f1 then max_p0_recall (precision-weighted); "
             f"ablation_A_best={ablation_a_best_row['model']} recall={float(ablation_a_best_row['corrupted_test_p0_recall']):.3f} "
             f"precision={float(ablation_a_best_row['corrupted_test_p0_precision']):.3f}; "
             f"ablation_C_selected={selected_name} recall={float(selected_row['corrupted_test_p0_recall']):.3f} "

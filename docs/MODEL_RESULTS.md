@@ -204,18 +204,22 @@ Corrupted test rows: 1,417 / 11,805 (12.00%).
 
 **Selected model:** `decision_tree` with `Ablation C (Masked-Aware: + missingness indicators)`.
 
-Selection rule: within `Ablation C (Masked-Aware: + missingness indicators)`, keep models with corrupted P0 recall >= 0.90; if none qualify, consider all models in that set. Then maximise corrupted P0 F1, then corrupted P0 recall, then corrupted macro-F1.
+Selection rule: within `Ablation C (Masked-Aware: + missingness indicators)`, maximise corrupted P0 F1, then corrupted macro-F1, then corrupted P0 recall. This picks the precision-weighted operating point.
+
+The precision-weighted decision tree gives the best corrupted P0 F1 (0.755) and macro-F1 (0.796), so replay places P0 messages with few false P0 alerts. It trades away corrupted P0 recall (0.607): it misses some masked-class P0 rows. The recall-first two-stage model is kept as the alternative for that trade-off.
 
 - Corrupted P0 recall: 0.607 (Ablation A best: 0.738; Phase 1 rule gap: 0.62).
 - Corrupted P0 precision: 1.000 (Ablation A best: 0.043).
 - Corrupted P0 F1: 0.755.
 - Corrupted macro-F1: 0.796 (Ablation A best: 0.198).
 - Corrupted P0 PR-AUC: 0.642 (Ablation A best: 0.047).
-- Corrupted ECE: 0.062 (uncalibrated: 0.174).
-- Calibration: `isotonic` (validation ECE 0.0004 vs uncalibrated 0.1572).
+- Corrupted ECE: 0.062 (uncalibrated: 0.174). Calibration: `isotonic` (validation ECE 0.0004 vs uncalibrated 0.1572).
 - Thresholds: `{"p0": 0.05, "p1": 0.15, "p2": 0.05}` (validation constraint met: True).
 - Feature schema hash: `5a6afb85502ecf818dda6c64d0ee9adc11797cd241b2975ac58194308bccbacf`.
 - Training data digest: `22642bc5bfa9a9d4516a00a08f54185086698916a18ccda3ad630e7389f22f24`.
+
+
+**Precision/recall trade-off:** the selected precision-weighted model keeps corrupted P0 precision high (1.000) and few false P0 alerts enter replay, so P0 placement and deadlines stay strong. The cost is lower corrupted P0 recall (0.607): some masked-class P0 rows (`encounter_class_observed = unknown`) are missed. The recall-first two-stage model raises corrupted P0 recall to 0.836 but cuts precision to 0.141, which adds false P0 alerts on masked-class rows and lowers replay deadline success and P0 placement. Replay uses the selected precision-weighted model; the recall-first model is reported as the ablation alternative only.
 
 Feature importance of the selected model (mean drop in corrupted P0 recall when the base feature is shuffled):
 
@@ -236,7 +240,7 @@ Feature importance of the selected model (mean drop in corrupted P0 recall when 
 
 SHAP attribution status: `unavailable` (reason: `shap_not_installed`). Permutation importance above is the fallback when SHAP is not installed.
 
-**Precision-balanced alternative:** `decision_tree` (Ablation C (Masked-Aware: + missingness indicators)): corrupted P0 precision 1.000, P0 recall 0.607, P0 F1 0.755, macro-F1 0.796, P0 PR-AUC 0.642, ECE 0.062 at threshold 0.05.
+**Recall-first alternative:** `two_stage_lr_rf` (Ablation C (Masked-Aware: + missingness indicators)): corrupted P0 precision 0.141, P0 recall 0.836, P0 F1 0.241, macro-F1 0.564, P0 PR-AUC 0.669, ECE 0.047 at threshold 0.05. It raises corrupted P0 recall above the selected model but lowers P0 precision and P0 F1. It is kept as an ablation alternative only, not as the replay model.
 
 ## 6. Drift check (train vs test features)
 
@@ -257,7 +261,7 @@ Drift summary: `{"features_checked": 5, "drifted_features": ["record_age_hours",
 - Masked-metadata rows (`encounter_class_observed = unknown`) fall back to the operational features. The subtype table shows the gap: models with the class feature have high P0 F1 on `vital_dropout`, `stale`, and `format_anomaly`, and weak P0 detection on `masked_class`.
 - Ablation C adds explicit masking/missingness indicators and validation flags. The model still sees `encounter_class_observed`; the indicators tell it when the class is masked and how many vitals are missing.
 - Calibration on the patient-grouped validation slice improves probability quality (ECE) without changing class ranking. Per-tier thresholds tune the operating point of each tier.
-- The two-stage row pairs a recall-first P0 screener with a precision-strong secondary model. It is an alternative operating point, not a replacement for the privacy gate.
+- The two-stage row pairs a recall-first P0 screener with a precision-strong secondary model. It raises corrupted P0 recall to 0.836 but drops precision to 0.141, so it is kept as the recall-first ablation alternative. The precision-weighted decision tree is selected because its higher P0 precision (1.000) and P0 F1 (0.755) give better replay P0 placement and deadline success. Neither replaces the privacy gate.
 - Model outputs, uncertainty flags and explanations never change the hard privacy gate, detection or quarantine decisions. All data are synthetic (Synthea seed 42); evidence is lab-scale TRL 2 -> TRL 4 (RRL 3-4).
 - SHAP is optional. When it is not installed, the code reports `unavailable` and keeps permutation importance.
 
