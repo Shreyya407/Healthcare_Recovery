@@ -17,7 +17,7 @@
 **Before you start:** open these windows in order:
 1. Terminal at repo root, environment ready.
 2. `README.md` or `docs/PHASE2_ARCHITECTURE.md` (architecture diagram or table).
-3. GitHub Actions page for run `52161490051` (green CI on `feat/ml-model-improvements`, commit `eaf3715`): https://github.com/Shreyya407/Healthcare_Recovery/actions/runs/52161490051
+3. GitHub Actions page for `feat/ml-model-improvements` (test-only on Python 3.11 and 3.12, no CD; individual run IDs trail by one docs commit if referenced): https://github.com/Shreyya407/Healthcare_Recovery/actions?query=branch%3Afeat%2Fml-model-improvements
 4. `docs/review1/EXCEL_PASTE_TABLES.md` for numbers if the laptop fails.
 
 ---
@@ -120,10 +120,10 @@ python -m pytest tests/test_benchmark.py tests/test_replay.py -q
 Show that all tests pass.
 
 ### 11:30 - 12:45 CI status and what CI does not do
-Show the GitHub Actions run `52161490051` in the browser.
+Show the GitHub Actions branch CI page for `feat/ml-model-improvements` in the browser.
 Say:
 - "CI runs on every push and pull request. It installs requirements and runs `python -m pytest -q` on Python 3.11 and 3.12."
-- "On `feat/ml-model-improvements` commit `eaf3715`, both Python 3.11 and 3.12 are green."
+- "CI on `feat/ml-model-improvements` is green on both Python 3.11 and 3.12. It is test-only, no CD, and individual run IDs trail by one docs commit if referenced."
 - "CI only, no CD. We do not have a deployment workflow. Nothing deploys to AWS automatically."
 - "Local count: 189 tests pass."
 
@@ -215,7 +215,7 @@ Close line (any member):
 
 - [ ] Each speaker knows their own segment and speaks only in their slot.
 - [ ] Terminal is at repo root; Python environment is active.
-- [ ] Browser tab shows green CI run `52161490051` (Python 3.11 and 3.12).
+- [ ] Browser tab shows the branch CI page for `feat/ml-model-improvements` with green checks (Python 3.11 and 3.12, test-only, no CD).
 - [ ] `docs/review1/EXCEL_PASTE_TABLES.md` is open as fallback.
 - [ ] No secrets, `.env` files, `phi_key_map.csv` or personal paths on screen.
 - [ ] Say "simulated" when showing MTTR, latency or SLA numbers.

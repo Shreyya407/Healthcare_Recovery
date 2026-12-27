@@ -55,7 +55,7 @@ Estimate unit: story points (1 SP = about half a day). Sprint window: 23 Decembe
 | SB-07 | 7-class detector, recovery plans, post-recovery verification | Bhargavi | 5 | Done | `detection/`, `recovery/`, `verification/` |
 | SB-08 | Priority scoring and hard privacy gate | Prashil | 5 | Done | `priority/scoring.py`; `privacy/policy.py`; 0 violations in Proposed |
 | SB-09 | Benchmark workload and 4-configuration 5-trial evaluation | Shreya | 8 | Done | `orchestrator/benchmark.py`, `evaluation.py`; `docs/EXPERIMENT_RESULTS_PHASE2.*` |
-| SB-10 | Unit tests and GitHub Actions CI | Shreya | 5 | Done | 189 tests; green on Python 3.11 and 3.12 (run `52161490051`); CI only, no CD |
+| SB-10 | Unit tests and GitHub Actions CI | Shreya | 5 | Done | 189 tests; green on Python 3.11 and 3.12 (branch CI link below; test-only, no CD) |
 | SB-11 | Review 1 docs, demo script and Excel tables | All | 5 | Done | `docs/review1/` |
 | SB-12 | AWS deployment: S3 buckets, Step Functions, Lambda, DynamoDB (Lane A MVP) | Prashil | 13 | Done | Lane A MVP deployed in one lab AWS account (ap-south-1); lab validation only |
 | SB-13 | Live AWS latency and SLA measurement | Shreya | 8 | Planned | Not started; current figures are simulated |
@@ -186,7 +186,7 @@ Estimate unit: story points (1 SP = about half a day). Sprint window: 23 Decembe
 | Benchmark failure-class messages | 132 across 7 classes (plus 15 policy-only privacy payloads) |
 | Phase 1 verification | 24/24 checks PASS |
 | Phase 2 unit tests | 189 passed |
-| CI | GitHub Actions green on Python 3.11 and 3.12 (run 52161490051 on feat/ml-model-improvements commit eaf3715); CI only, no CD |
+| CI | GitHub Actions green on Python 3.11 and 3.12 on feat/ml-model-improvements (test-only, no CD; individual run IDs trail by one docs commit if referenced): https://github.com/Shreyya407/Healthcare_Recovery/actions?query=branch%3Afeat%2Fml-model-improvements |
 
 ---
 
