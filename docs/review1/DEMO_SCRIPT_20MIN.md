@@ -123,7 +123,7 @@ Show that all tests pass.
 Show the GitHub Actions run `52161490051` in the browser.
 Say:
 - "CI runs on every push and pull request. It installs requirements and runs `python -m pytest -q` on Python 3.11 and 3.12."
-- "On `feat/ml-model-improvements` commit `77b457f`, both Python 3.11 and 3.12 are green."
+- "On `feat/ml-model-improvements` commit `eaf3715`, both Python 3.11 and 3.12 are green."
 - "CI only, no CD. We do not have a deployment workflow. Nothing deploys to AWS automatically."
 - "Local count: 189 tests pass."
 
