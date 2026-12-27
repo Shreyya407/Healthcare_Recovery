@@ -19,7 +19,6 @@ from __future__ import annotations
 import csv
 import json
 import os
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -27,11 +26,12 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from api.scenarios import scenario_definitions
 from aws.lane_a.memory_adapters import InMemoryDynamoDB, InMemoryS3
 from aws.lane_a.runner import run_pipeline
 from detection.catalog import FAILURE_CLASSES
 from detection.detectors import detect_failure
-from pipeline.audit import read_records
+from pipeline.audit import read_records, utc_now
 from priority.scoring import PriorityInput, score_priority
 from privacy.policy import (
     POLICY_VERSION,
@@ -165,10 +165,6 @@ def _read_json(path: Path) -> dict[str, Any] | None:
         return data if isinstance(data, dict) else None
     except Exception:
         return None
-
-
-def _now_utc() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
 def _dataset_checks() -> tuple[int, int]:
@@ -366,8 +362,6 @@ def _replay_queue_sample(limit: int = 5) -> list[dict[str, Any]]:
 
 
 def _local_pipelines(aws_reason: str = "") -> dict[str, Any]:
-    from api.scenarios import scenario_definitions
-
     scenarios = [_run_local_scenario(s) for s in scenario_definitions()]
     return {
         "mode": "local_mock",
@@ -442,12 +436,12 @@ def _aws_pipelines() -> tuple[dict[str, Any] | None, str]:
 
 
 def get_pipelines_status(mode: str = "local") -> dict[str, Any]:
-    if str(mode).strip().lower() != "aws":
-        return _local_pipelines()
-    data, reason = _aws_pipelines()
-    if data is None:
+    if str(mode).strip().lower() == "aws":
+        data, reason = _aws_pipelines()
+        if data is not None:
+            return data
         return _local_pipelines(aws_reason=reason or "AWS mode unavailable")
-    return data
+    return _local_pipelines()
 
 
 class SimulateRequest(BaseModel):
@@ -470,9 +464,10 @@ def simulate_recovery(payload: SimulateRequest) -> dict[str, Any]:
     signal = FAILURE_SIGNALS[failure_type]
     sensitivity = "PHI" if payload.has_phi else "De-identified"
     phi_count = 25 if payload.has_phi else 0
-    destination = "internal_clinical" if payload.destination_approved else (
-        "research" if payload.has_phi else "external_vendor"
-    )
+    if payload.destination_approved:
+        destination = "internal_clinical"
+    else:
+        destination = "research" if payload.has_phi else "external_vendor"
     direct_ids = failure_type == "privacy_violation"
     message: dict[str, Any] = {
         "message_id": payload.message_id,
@@ -487,12 +482,8 @@ def simulate_recovery(payload: SimulateRequest) -> dict[str, Any]:
 
     # 1. Detect
     detection = detect_failure(message)
-    if detection.detected:
-        detected_class = detection.failure_class
-        detect_step = "failure detected"
-    else:
-        detected_class = "none"
-        detect_step = "no failure detected"
+    detected_class = detection.failure_class if detection.detected else "none"
+    detect_step = "failure detected" if detection.detected else "no failure detected"
 
     # 2. Diagnose
     diagnosis = {
@@ -503,7 +494,7 @@ def simulate_recovery(payload: SimulateRequest) -> dict[str, Any]:
     }
 
     # 3. Priority score
-    now = _now_utc()
+    now = utc_now()
     priority = score_priority(
         PriorityInput(
             urgency=payload.urgency,
@@ -527,12 +518,14 @@ def simulate_recovery(payload: SimulateRequest) -> dict[str, Any]:
         contains_direct_identifiers=direct_ids,
     )
     decision = gate.evaluate(request)
+    privacy_decision = "ALLOWED" if decision.allowed else "BLOCKED"
 
     # 5. Recovery action
     plan = plan_recovery(detection, decision)
     engine_action = plan.action
+    auto_recover = engine_action in AUTO_RECOVER_ACTIONS
     operator_action = ACTION_LABELS.get(engine_action, engine_action)
-    delivered = (not decision.blocked) and engine_action in AUTO_RECOVER_ACTIONS
+    delivered = (not decision.blocked) and auto_recover
 
     # 6. Verify
     verified_record: dict[str, Any] = {
@@ -541,20 +534,20 @@ def simulate_recovery(payload: SimulateRequest) -> dict[str, Any]:
         "sensitivity_label": sensitivity,
         "phi_field_count": phi_count,
     }
-    if engine_action in AUTO_RECOVER_ACTIONS:
+    if auto_recover:
         verified_record["schema_valid"] = True
         verified_record["completeness_ratio"] = 1.0
     verification = verify_record(verified_record, policy=decision, delivered=delivered)
     if decision.blocked:
         verify_status = "blocked_not_delivered"
-    elif engine_action in AUTO_RECOVER_ACTIONS:
+    elif auto_recover:
         verify_status = "passed_after_recovery" if verification.passed else "failed"
     elif engine_action == "quarantine_and_dlq":
         verify_status = "quarantined_for_review"
     elif engine_action == "none":
         verify_status = "passed_no_failure"
     else:
-        verify_status = "failed" if not verification.passed else "passed"
+        verify_status = "passed" if verification.passed else "failed"
 
     audit_entry = {
         "timestamp_utc": now,
@@ -565,7 +558,7 @@ def simulate_recovery(payload: SimulateRequest) -> dict[str, Any]:
         "status": "blocked" if decision.blocked else "success",
         "notes": (
             f"failure={detected_class}; urgency={payload.urgency}; phi={payload.has_phi}; "
-            f"destination={destination}; privacy={'ALLOWED' if decision.allowed else 'BLOCKED'}; "
+            f"destination={destination}; privacy={privacy_decision}; "
             f"action={operator_action}; verify={verify_status}"
         ),
     }
@@ -598,9 +591,9 @@ def simulate_recovery(payload: SimulateRequest) -> dict[str, Any]:
             {
                 "step": "Privacy Gate",
                 "result": (
-                    "ALLOWED"
+                    privacy_decision
                     if decision.allowed
-                    else "BLOCKED: " + ", ".join(decision.reasons)
+                    else f"{privacy_decision}: " + ", ".join(decision.reasons)
                 ),
             },
             {
@@ -619,7 +612,7 @@ def simulate_recovery(payload: SimulateRequest) -> dict[str, Any]:
             "components": priority.components,
         },
         "privacy": {
-            "decision": "ALLOWED" if decision.allowed else "BLOCKED",
+            "decision": privacy_decision,
             "allowed": decision.allowed,
             "blocked": decision.blocked,
             "reasons": list(decision.reasons),
@@ -710,7 +703,7 @@ def get_audit_entries(actor: str | None = None, limit: int = 100) -> dict[str, A
         "total": len(records),
         "actors": sorted({str(r.get("actor", "")) for r in records if r.get("actor")}),
         "entries": sanitized,
-        "source": "logs/action_audit_log.jsonl" if records else "ACTION_LOG.md",
+        "source": "logs/action_audit_log.jsonl",
     }
 
 
