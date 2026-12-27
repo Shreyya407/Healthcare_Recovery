@@ -201,6 +201,7 @@ Keep answers short. Use this quick reference. The full limits and risks list is 
 | Is TRL 5 claimed? | No. We claim TRL/RRL 3-4 only: lab-validated proof of concept. |
 | Do you have CD? | No. CI only: GitHub Actions runs tests on Python 3.11 and 3.12. No auto-deploy. |
 | Why is P0 recall 0.607? | The selected precision-weighted decision tree misses the masked-class slice. The recall-first two-stage model reaches recall 0.836 but precision 0.141, which lowers replay P0 placement and deadlines. |
+| What is the masked-class precision/recall trade-off? | On the `masked_class` slice, the selected calibrated `decision_tree` gets P0 recall `0.000`. It avoids false P0 alarms. The recall-first `two_stage_lr_rf` catches `0.714` recall at `0.046` precision. In replay that lowers overall deadline success from `92.9%` to `87.8%`. Privacy violations stay `0` for both models. We report this trade-off openly (see `docs/review1/REVIEW1_CHECKLIST.md` section 7.1). |
 | Are MTTR and SLA real cloud times? | No. They come from a simulation model in `orchestrator/evaluation.py`. |
 | How do you prevent label leakage? | Leakage guard on model features, routing view strips truth fields, and `assert_rule_isolation` passes when truth is poisoned. |
 | What is the main result? | Proposed Framework: 0 privacy violations, 98 P0 in first 100, 92.9% overall deadline success, 96.7% P0 deadline success, 46.14 min mean MTTR overall, 100% recovery success. |
