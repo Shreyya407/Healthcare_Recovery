@@ -266,6 +266,14 @@ Calibration: temperature scaling and per-class isotonic regression are fitted on
 | CI pipeline | Yes | GitHub Actions `ci` workflow, Python 3.11 and 3.12 |
 | CD pipeline | No | No deployment automation; do not claim CD |
 
+### 7.1 Limits and Risks
+
+- **Masked-class recall is weak.** On the `masked_class` slice, the selected calibrated `decision_tree` gets P0 recall `0.000`. The recall-first `two_stage_lr_rf` reaches `0.714` recall with `0.046` precision, but it lowers replay deadline success from `92.9%` to `87.8%`. We report this trade-off openly.
+- **Synthetic data only.** All data comes from Synthea seed 42. There is no real PHI and no clinical validation.
+- **Simulated timing.** Replay latency, MTTR and SLA numbers are simulated assumptions from a timing model, not live AWS outage measurements.
+- **CI-only, no CD.** GitHub Actions runs tests on Python 3.11 and 3.12. No workflow deploys to AWS.
+- **Lab-only AWS stack.** The Lane A stack (`healthcare-recovery-lane-a-dev`, `ap-south-1`) is for lab validation only. It is scheduled for teardown after January 9, 2027.
+
 ---
 
 ## 8. Project Validation Form reminder (outside git)

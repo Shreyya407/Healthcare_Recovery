@@ -49,10 +49,10 @@ If the full benchmark data is present, run:
 ```bash
 SYNTHEA_ACTOR=Prashil python evaluate_recovery.py --seeds 42,43,44 --trials 5 --actor Prashil
 ```
-Note: this rewrites `docs/EXPERIMENT_RESULTS_PHASE2.*`; if you do not want to change files during the demo, show the saved files instead.
+This command needs the gitignored local files `output/processed/queue_backlog.jsonl` and `artifacts/models/model_metadata.json`. Skip it if those files are missing. Note: this rewrites `docs/EXPERIMENT_RESULTS_PHASE2.*` and `docs/EXPERIMENT_RESULTS_MULTISEED.*`; if you do not want to change files during the demo, show the saved files instead.
 
 ### 3:30 - 5:00 AWS target and local slice
-Show `docs/PHASE2_ARCHITECTURE.md` and section 4 of `REVIEW1_CHECKLIST.md`.
+Show `docs/PHASE2_ARCHITECTURE.md` and section 4 of `docs/review1/REVIEW1_CHECKLIST.md`.
 Say:
 - "Target AWS flow: input and processed data in S3, invalid records to quarantine or DLQ, backup in S3, a Step Functions state machine for steps, Lambda for validation and processing, and DynamoDB for per-message status."
 - "The local equivalent runs the same steps on a 3,000-message queue backlog. The privacy gate, priority scorer, detector and recovery plans are real code and tested. The Lane A MVP also runs on S3, Step Functions, Lambda and DynamoDB in one lab AWS account; it passed the 8-scenario live smoke test. This is lab validation, not a TRL 5+ claim."
@@ -62,7 +62,7 @@ Say:
 Show the detected failure class table in `docs/PHASE2_ARCHITECTURE.md` section 3.
 Say:
 - "The detector covers 7 classes: network interruption, storage failure, ingestion failure, processing error, invalid format, resource unavailability and privacy violation."
-- "Recovery maps each class to an action: `retry_with_backoff`, `refetch_from_store`, `replay_from_ingestion`, `replay_from_raw_source`, `retry_dependency`, or `quarantine_and_dlq`."
+- "Recovery maps each class to an action: `retry_with_backoff`, `refetch_from_store`, `replay_from_ingestion`, `replay_from_raw_source`, `retry_dependency`, `quarantine_and_dlq`, or `block_and_escalate` for privacy violations."
 - "Invalid format and privacy violations are not auto-recovered. They are quarantined or blocked on purpose."
 - "In the Proposed Framework, 100 of 100 auto-recoverable failures are recovered and verified. The checksum match rate is 100%. The gap from FIFO to Proposed is the core result."
 - Show `ACTION_LOG.md` or `docs/CONTRIBUTIONS.md` for actor-based audit: "Each run records actor, action, status and notes. This is our recovery and action log for the review."
@@ -90,7 +90,7 @@ Say:
 - "We run 5 trials on each seed 42, 43 and 44. Only timing jitter changes, plus or minus 20 percent. The workload is 3,000 messages with 132 failure-class messages across all 7 classes. We also inject 15 policy-only privacy payloads that are not in the detection truth."
 
 ### 8:30 - 10:30 Results table
-Show `docs/EXPERIMENT_RESULTS_PHASE2.md` section 3 or `EXCEL_PASTE_TABLES.md` section 4.
+Show `docs/EXPERIMENT_RESULTS_PHASE2.md` section 3 or `docs/review1/EXCEL_PASTE_TABLES.md` section 4.
 Say these numbers one by one:
 - "P0 mean position: FIFO 1,416, generic 1,405, priority-only 336, Proposed 335."
 - "P0 in first 100: FIFO 19, generic 19, priority-only 98, Proposed 98."
@@ -150,7 +150,7 @@ Say:
 - "Failure injection hits 12% of test rows only: 1,417 rows. Train has no corrupted rows."
 
 ### 14:45 - 16:30 Ablation A vs B vs C and the precision/recall trade-off
-Show `docs/MODEL_RESULTS.md` section 2 or `EXCEL_PASTE_TABLES.md` section 3.
+Show `docs/MODEL_RESULTS.md` sections 2.1-2.3 or `docs/review1/EXCEL_PASTE_TABLES.md` section 3.
 Say:
 - "Ablation A uses 5 metadata features: vital abnormality score, record age, completeness, PHI field count and payload size."
 - "Ablation B adds `encounter_class_observed`, which is present at inference time. When metadata is masked, the value is `unknown`. There is no label leakage."
@@ -192,7 +192,7 @@ Say:
 
 ## Q&A buffer (19:00 - 19:30) and close (19:30 - 20:00)
 
-Keep answers short. Use this quick reference:
+Keep answers short. Use this quick reference. The full limits and risks list is in `docs/review1/REVIEW1_CHECKLIST.md` section 7.1.
 
 | Likely question | Short answer |
 |---|---|
