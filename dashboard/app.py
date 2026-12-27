@@ -50,12 +50,6 @@ def _api_healthy() -> bool:
     return _api_get("/health") is not None
 
 
-def _fallback_health() -> dict[str, Any]:
-    from api.main import get_health
-
-    return get_health()
-
-
 def _fallback_metrics() -> dict[str, Any]:
     from api.main import get_metrics_summary
 
@@ -169,7 +163,7 @@ with tab_overview:
             }
         )
     df_replay = pd.DataFrame(rows)
-    st.dataframe(df_replay, hide_index=True, use_container_width=True)
+    st.dataframe(df_replay, hide_index=True)
 
     chart_col1, chart_col2 = st.columns(2)
     with chart_col1:
@@ -198,11 +192,11 @@ with tab_pipeline:
             {"Prefix": k, "Object count": v}
             for k, v in (pipeline_data.get("s3_prefix_counts") or {}).items()
         ]
-        st.dataframe(pd.DataFrame(prefix_rows), hide_index=True, use_container_width=True)
+        st.dataframe(pd.DataFrame(prefix_rows), hide_index=True)
         st.markdown("**Recent DynamoDB execution rows (read-only)**")
         execs = pipeline_data.get("recent_executions") or []
         if execs:
-            st.dataframe(pd.DataFrame(execs), hide_index=True, use_container_width=True)
+            st.dataframe(pd.DataFrame(execs), hide_index=True)
         else:
             st.caption("No execution rows returned.")
     else:
@@ -222,7 +216,7 @@ with tab_pipeline:
                     "Invalid": s["invalid_count"],
                 }
             )
-        st.dataframe(pd.DataFrame(scenario_rows), hide_index=True, use_container_width=True)
+        st.dataframe(pd.DataFrame(scenario_rows), hide_index=True)
 
         st.markdown("**S3 prefix summary**")
         prefix_totals: dict[str, int] = {}
@@ -234,12 +228,11 @@ with tab_pipeline:
                 [{"Prefix": k, "Objects across scenarios": v} for k, v in prefix_totals.items()]
             ),
             hide_index=True,
-            use_container_width=True,
         )
 
     st.markdown("**Replay queue sample**")
     sample = pipeline_data.get("replay_queue_sample") or []
-    st.dataframe(pd.DataFrame(sample), hide_index=True, use_container_width=True)
+    st.dataframe(pd.DataFrame(sample), hide_index=True)
 
 # --------------------------------------------------------------------------- #
 # Tab 3: Interactive Failure & Privacy Simulator
@@ -323,6 +316,6 @@ with tab_audit:
                 "notes",
             ]
         ]
-        st.dataframe(df_audit, hide_index=True, use_container_width=True)
+        st.dataframe(df_audit, hide_index=True)
     else:
         st.info("No audit entries for this filter.")
