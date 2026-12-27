@@ -11,13 +11,13 @@
 |---|---|---|---|
 | 0:00 - 7:00 | Prashil | Problem, FIFO failure demo, cloud/local slice, recovery actions, priority and privacy review | 7.0 |
 | 7:00 - 13:30 | Shreya | 4-configuration benchmark, MTTR/SLA/privacy results, GitHub Actions CI, backlog coordination | 6.5 |
-| 13:30 - 19:00 | Bhargavi | Synthea cohort and labels, Ablation A vs B, 7-class detection, hard privacy gate | 5.5 |
+| 13:30 - 19:00 | Bhargavi | Synthea cohort and labels, Ablation A vs B vs C, 7-class detection, hard privacy gate | 5.5 |
 | 19:00 - 20:00 | All | Short Q&A and one-line close | 1.0 |
 
 **Before you start:** open these windows in order:
 1. Terminal at repo root, environment ready.
 2. `README.md` or `docs/PHASE2_ARCHITECTURE.md` (architecture diagram or table).
-3. GitHub Actions page for run `51728277241` (green CI on `main`, merge `b7a8457`): https://github.com/Shreyya407/Healthcare_Recovery/actions/runs/51728277241
+3. GitHub Actions page for run `52158199232` (green CI on `feat/ml-model-improvements`, commit `77b457f`): https://github.com/Shreyya407/Healthcare_Recovery/actions/runs/52158199232
 4. `docs/review1/EXCEL_PASTE_TABLES.md` for numbers if the laptop fails.
 
 ---
@@ -47,7 +47,7 @@ python -m pytest tests/test_benchmark.py -q
 ```
 If the full benchmark data is present, run:
 ```bash
-SYNTHEA_ACTOR=Prashil python evaluate_recovery.py --trials 5 --seed 42 --actor Prashil
+SYNTHEA_ACTOR=Prashil python evaluate_recovery.py --seeds 42,43,44 --trials 5 --actor Prashil
 ```
 Note: this rewrites `docs/EXPERIMENT_RESULTS_PHASE2.*`; if you do not want to change files during the demo, show the saved files instead.
 
@@ -87,22 +87,24 @@ Say:
 - "Two: Generic self-healing. FIFO order plus detection and recovery, no clinical priority, no privacy gate."
 - "Three: Clinical-priority-only. ML urgency and priority scoring, no recovery, no privacy gate."
 - "Four: Proposed Framework. ML urgency, clinical priority, recovery and the hard privacy gate."
-- "We run 5 trials with seed 42. Only timing jitter changes, plus or minus 20 percent. The workload is 3,000 messages with 132 failure-class messages across all 7 classes. We also inject 15 policy-only privacy payloads that are not in the detection truth."
+- "We run 5 trials on each seed 42, 43 and 44. Only timing jitter changes, plus or minus 20 percent. The workload is 3,000 messages with 132 failure-class messages across all 7 classes. We also inject 15 policy-only privacy payloads that are not in the detection truth."
 
 ### 8:30 - 10:30 Results table
 Show `docs/EXPERIMENT_RESULTS_PHASE2.md` section 3 or `EXCEL_PASTE_TABLES.md` section 4.
 Say these numbers one by one:
-- "P0 mean position: FIFO 1,416, generic 1,405, priority-only 375, Proposed 374."
-- "P0 in first 100: FIFO 19, generic 19, priority-only 82, Proposed 82."
-- "Mean/P99 MTTR overall: generic 82.13/145.55 min; Proposed 37.70/55.85 min."
-- "Mean/P99 MTTR for P0: generic 105.64/142.12 min; Proposed 3.20/4.71 min."
-- "P0 deadline success: 44.6% FIFO, 44.7% generic, 97.2% priority-only, 96.8% Proposed."
-- "P0 SLA violation: 55.4%, 55.3%, 2.8%, 3.2%."
+- "P0 mean position: FIFO 1,416, generic 1,405, priority-only 336, Proposed 335."
+- "P0 in first 100: FIFO 19, generic 19, priority-only 98, Proposed 98."
+- "Mean/P99 MTTR overall: generic 82.13/145.55 min; Proposed 46.14/67.47 min."
+- "Mean/P99 MTTR for P0: generic 105.64/142.12 min; Proposed 14.81/32.17 min."
+- "Deadline success overall: 77.2% FIFO, 76.8% generic, 93.3% priority-only, 92.9% Proposed."
+- "P0 deadline success: 44.6% FIFO, 44.7% generic, 97.0% priority-only, 96.7% Proposed."
+- "P0 SLA violation: 55.4%, 55.3%, 3.0%, 3.3%."
 - "Recovery success: 0%, 100%, 0%, 100%."
 - "Data integrity and checksum: Proposed 100% and 100%."
 - "Privacy violations: 35, 15, 15, and 0 for Proposed. Proposed blocks all 35."
 - "Detection: 132 of 132 in all 7 classes for generic, priority-only and Proposed. FIFO has no detector, so 0%."
 - "Retries per message: 0.073 for generic and Proposed; 0 for the others. Resource budget is the same for all: max 3 attempts per recovery action."
+- "Across seeds 42, 43 and 44, Proposed mean deadline success is 92.9% and P0 deadline success is 96.5%. P0 in first 100 stays at 98 on every seed. Privacy violations stay at 0."
 
 ### 10:30 - 11:30 Rule isolation and simulation limit
 Say:
@@ -117,13 +119,12 @@ python -m pytest tests/test_benchmark.py tests/test_replay.py -q
 Show that all tests pass.
 
 ### 11:30 - 12:45 CI status and what CI does not do
-Show the GitHub Actions run `51728277241` in the browser.
+Show the GitHub Actions run `52158199232` in the browser.
 Say:
 - "CI runs on every push and pull request. It installs requirements and runs `python -m pytest -q` on Python 3.11 and 3.12."
-- "On `main` merge commit `b7a8457`, both Python 3.11 and 3.12 are green. That merge includes PR #6."
-- "Earlier Phase 2 branch runs `51237570150` and `51194445142` were also green."
+- "On `feat/ml-model-improvements` commit `77b457f`, both Python 3.11 and 3.12 are green."
 - "CI only, no CD. We do not have a deployment workflow. Nothing deploys to AWS automatically."
-- "Local count: 94 tests pass."
+- "Local count: 187 tests pass."
 
 ### 12:45 - 13:30 Backlog coordination and handoff
 Say:
@@ -147,17 +148,19 @@ Say:
 - "Research subset: 283 patients, 17,069 records, 25 percent. Direct and quasi identifiers are stripped, keys are HMAC-hashed, and `phi_key_map.csv` stays local and gitignored."
 - "Failure injection hits 12% of test rows only: 1,417 rows. Train has no corrupted rows."
 
-### 14:45 - 16:30 Ablation A vs B and masked-class limit
+### 14:45 - 16:30 Ablation A vs B vs C and the precision/recall trade-off
 Show `docs/MODEL_RESULTS.md` section 2 or `EXCEL_PASTE_TABLES.md` section 3.
 Say:
 - "Ablation A uses 5 metadata features: vital abnormality score, record age, completeness, PHI field count and payload size."
 - "Ablation B adds `encounter_class_observed`, which is present at inference time. When metadata is masked, the value is `unknown`. There is no label leakage."
-- "Both use the same patient-grouped split, validation slice and threshold rule: validation P0 recall at least 0.75, then max P0 F1."
-- "Results on corrupted test rows: Ablation A best LR gets P0 recall 0.820, precision 0.045, macro-F1 0.153, P0 PR-AUC 0.083."
-- "Ablation B selected LR gets P0 recall 0.951, precision 0.106, macro-F1 0.443, P0 PR-AUC 0.731."
-- "The trade-off: LR is recall-first. Random Forest in Ablation B is the precision-balanced option: P0 precision 0.905, recall 0.623, F1 0.738, macro-F1 0.650."
-- "Masked-class limit: 496 rows have `encounter_class_observed = unknown`, so the model falls back to the 5 metadata features. Tree models get P0 recall 0 on this slice. LR keeps recall 1.000 but precision 0.043. This is why precision is low overall. We report it openly."
-- "Feature importance: permutation importance, because SHAP is not installed. `encounter_class_observed` dominates at 0.6295 for selected LR. Plot is `artifacts/plots/feature_importance.png` and is gitignored; the table is in `docs/MODEL_RESULTS.md`."
+- "Ablation C adds masking indicators such as `is_class_masked` and `vital_dropout_count`. We also calibrate scores with isotonic regression and tune per-tier thresholds. P0 keeps validation P0 recall at least 0.75."
+- "All three use the same patient-grouped split and validation slice. Selection within Ablation C is highest corrupted P0 F1, then macro-F1, then P0 recall."
+- "Results on corrupted test rows: Ablation A best LR gets P0 recall 0.738, precision 0.043, macro-F1 0.198, P0 PR-AUC 0.047."
+- "The selected calibrated decision tree in Ablation C gets P0 precision 1.000, recall 0.607, F1 0.755, macro-F1 0.796, P0 PR-AUC 0.642, ECE 0.062."
+- "The trade-off: the decision tree is precision-weighted, so few false P0 alerts enter replay. P0 in first 100 is 98 and overall deadline success is 92.9%. The cost is lower recall: it misses masked-class P0 rows."
+- "The recall-first two-stage alternative raises P0 recall to 0.836, but precision falls to 0.141 and F1 to 0.241. In replay it lowers deadline success to 87.8% and P0 in first 100 to 80. So we keep it as an ablation alternative only."
+- "Masked-class limit: 496 rows have `encounter_class_observed = unknown`. The selected decision tree gets P0 recall 0 on this slice. The two-stage model gets recall 0.714 with precision 0.046. This is the main reason corrupted P0 recall is 0.607. We report it openly."
+- "Feature importance: permutation importance, because SHAP is not installed. `encounter_class_observed` dominates at 0.5804 for the selected model. Plot is `artifacts/plots/feature_importance.png` and is gitignored; the table is in `docs/MODEL_RESULTS.md`."
 
 ### 16:30 - 17:30 Seven-class failure detection
 Show `docs/EXPERIMENT_RESULTS_PHASE2.md` section 4 and `docs/PHASE2_ARCHITECTURE.md` section 3.
@@ -180,7 +183,7 @@ Say:
 
 ### 18:45 - 19:00 Close (Bhargavi)
 Say:
-- "To sum up: synthetic data with zero patient leakage, 24 of 24 Phase 1 checks, 94 passing tests, Ablation B raises P0 recall to 0.951, the Proposed Framework reaches 96.8% P0 deadline success with 0 privacy violations, and CI is green on Python 3.11 and 3.12."
+- "To sum up: synthetic data with zero patient leakage, 24 of 24 Phase 1 checks, 187 passing tests, Ablation C with the calibrated decision tree reaches P0 precision 1.000 and 98 P0 messages in the first 100, the Proposed Framework reaches 92.9% overall deadline success and 96.7% P0 deadline success with 0 privacy violations, and CI is green on Python 3.11 and 3.12."
 - "We claim RRL/TRL 3-4: a lab-validated proof of concept. The Lane A MVP runs in one lab AWS account. We do not claim TRL 5+, clinical use or CD."
 - "Thank you. We can take questions."
 
@@ -196,11 +199,11 @@ Keep answers short. Use this quick reference:
 | Are these real patient records? | No. All data is synthetic from Synthea. |
 | Is TRL 5 claimed? | No. We claim TRL/RRL 3-4 only: lab-validated proof of concept. |
 | Do you have CD? | No. CI only: GitHub Actions runs tests on Python 3.11 and 3.12. No auto-deploy. |
-| Why is P0 precision low at 0.106? | Selection favors high recall. Masked-class rows fall back to 5 features. Random Forest gives precision 0.905 with recall 0.623 if precision matters more. |
+| Why is P0 recall 0.607? | The selected precision-weighted decision tree misses the masked-class slice. The recall-first two-stage model reaches recall 0.836 but precision 0.141, which lowers replay P0 placement and deadlines. |
 | Are MTTR and SLA real cloud times? | No. They come from a simulation model in `orchestrator/evaluation.py`. |
 | How do you prevent label leakage? | Leakage guard on model features, routing view strips truth fields, and `assert_rule_isolation` passes when truth is poisoned. |
-| What is the main result? | Proposed Framework: 0 privacy violations, 96.8% P0 deadline success, 37.70 min mean MTTR overall, 100% recovery success. |
-| What remains open? | Live AWS latency and SLA measurement, masked-class precision, Excel/Word packet, guide signature and in-person attendance on 9 January 2027. |
+| What is the main result? | Proposed Framework: 0 privacy violations, 98 P0 in first 100, 92.9% overall deadline success, 96.7% P0 deadline success, 46.14 min mean MTTR overall, 100% recovery success. |
+| What remains open? | Live AWS latency and SLA measurement, masked-class recall and precision, Excel/Word packet, guide signature and in-person attendance on 9 January 2027. |
 
 Close line (any member):
 - "Thank you. We are ready for questions and feedback."
@@ -211,7 +214,7 @@ Close line (any member):
 
 - [ ] Each speaker knows their own segment and speaks only in their slot.
 - [ ] Terminal is at repo root; Python environment is active.
-- [ ] Browser tab shows green CI run `51728277241` (Python 3.11 and 3.12).
+- [ ] Browser tab shows green CI run `52158199232` (Python 3.11 and 3.12).
 - [ ] `docs/review1/EXCEL_PASTE_TABLES.md` is open as fallback.
 - [ ] No secrets, `.env` files, `phi_key_map.csv` or personal paths on screen.
 - [ ] Say "simulated" when showing MTTR, latency or SLA numbers.
