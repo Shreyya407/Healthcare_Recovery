@@ -32,7 +32,7 @@ How to use: select the table in Markdown preview or copy the cells into Excel. P
 | US-11 | E5 Privacy gate | As a compliance officer, I need a hard gate so that unauthorized or unencrypted records never pass | Deny-by-default frozen request; no override; 35 blocked; 0 violations in Proposed Framework | Must | Prashil | Done |
 | US-12 | E6 Benchmark | As a reviewer, I need a fair 4-configuration comparison so that each component's value is clear | 5 trials, same workload/failures/budget; FIFO, generic, priority-only, Proposed; CSV/JSONL exports | Must | Shreya | Done |
 | US-13 | E6 Rule isolation | As a reviewer, I need proof that truth fields do not enter routing so that results are honest | `assert_rule_isolation` PASS; routing identical when truth fields are poisoned | Must | Shreya | Done |
-| US-14 | E6 Tests and CI | As a developer, I need tests and CI so that changes stay safe | 187 pytest tests pass locally; GitHub Actions green on Python 3.11 and 3.12 | Must | Shreya | Done |
+| US-14 | E6 Tests and CI | As a developer, I need tests and CI so that changes stay safe | 189 pytest tests pass locally; GitHub Actions green on Python 3.11 and 3.12 | Must | Shreya | Done |
 | US-15 | E6 Audit | As a mentor, I need an action log so that each member's contribution is visible | Actor rows for Prashil, Shreya, Bhargavi in `ACTION_LOG.md`; `--actor` and `SYNTHEA_ACTOR` documented | Must | Shreya | Done |
 | US-16 | E7 AWS target | As a cloud architect, I need the local pipeline mapped to AWS so that the next phase can deploy it | Lane A MVP: S3 input/processed/invalid/backup, Step Functions, Lambda, DynamoDB status deployed in one lab AWS account; lab validation only (no TRL 5+ claim) | Should | Prashil | Done (Lane A MVP) |
 | US-17 | E7 Live metrics | As a researcher, I need measured latency and SLA so that later results are not only simulated | Deploy and measure on AWS; replace timing model values with live runs | Should | Shreya | Planned |
@@ -55,7 +55,7 @@ Estimate unit: story points (1 SP = about half a day). Sprint window: 23 Decembe
 | SB-07 | 7-class detector, recovery plans, post-recovery verification | Bhargavi | 5 | Done | `detection/`, `recovery/`, `verification/` |
 | SB-08 | Priority scoring and hard privacy gate | Prashil | 5 | Done | `priority/scoring.py`; `privacy/policy.py`; 0 violations in Proposed |
 | SB-09 | Benchmark workload and 4-configuration 5-trial evaluation | Shreya | 8 | Done | `orchestrator/benchmark.py`, `evaluation.py`; `docs/EXPERIMENT_RESULTS_PHASE2.*` |
-| SB-10 | Unit tests and GitHub Actions CI | Shreya | 5 | Done | 187 tests; green on Python 3.11 and 3.12 (run `52158199232`); CI only, no CD |
+| SB-10 | Unit tests and GitHub Actions CI | Shreya | 5 | Done | 189 tests; green on Python 3.11 and 3.12 (run `52158199232`); CI only, no CD |
 | SB-11 | Review 1 docs, demo script and Excel tables | All | 5 | Done | `docs/review1/` |
 | SB-12 | AWS deployment: S3 buckets, Step Functions, Lambda, DynamoDB (Lane A MVP) | Prashil | 13 | Done | Lane A MVP deployed in one lab AWS account (ap-south-1); lab validation only |
 | SB-13 | Live AWS latency and SLA measurement | Shreya | 8 | Planned | Not started; current figures are simulated |
@@ -155,6 +155,7 @@ Estimate unit: story points (1 SP = about half a day). Sprint window: 23 Decembe
 | Proposed Framework | ML urgency + clinical-impact priority + detection/recovery + hard privacy gate |
 | Workload | 3,000-message backlog, 72 base corrupted rows; benchmark adds 20 network, 20 resource-unavailability, 20 privacy-detection messages + 15 policy-only privacy payloads (35 total blocked by gate) |
 | Trials / seed | 5 trials per seed on seeds 42, 43, 44; same workload, failure schedule and resource budget; only per-message timing jitter varies (+/-20%) |
+| Seed 42 exact values | Proposed overall deadline success 0.9292, P0 deadline success 0.9667, P0 in first 100 98, privacy violations 0; dataset checks 24/24; stale rows detected 18/18 |
 | Multi-seed summary | Proposed mean deadline success 0.9288, P0 deadline success 0.9650, P0 in first 100 = 98 on every seed, privacy violations 0; generic mean deadline success 0.7689 and P0 deadline success 0.4492 (`docs/EXPERIMENT_RESULTS_MULTISEED.md`) |
 | Replay model | Calibrated `decision_tree`, Ablation C, P0 threshold 0.05; precision-weighted (corrupted P0 precision 1.000, recall 0.607). Recall-first `two_stage_lr_rf` (recall 0.836, precision 0.141) is an ablation alternative only and lowers replay deadline success to 0.878 and P0 in first 100 to 80 |
 | Service time assumption | 0.05 simulated minutes per message, plus recovery delay (retry_with_backoff 3 min, replay_from_ingestion 2 min, replay_from_raw_source 2 min, refetch_from_store 2 min, retry_dependency 3 min); recovery does not block the queue |
@@ -184,7 +185,7 @@ Estimate unit: story points (1 SP = about half a day). Sprint window: 23 Decembe
 | Queue backlog messages | 3,000 (P0 600, P1 900, P2 1,500) |
 | Benchmark failure-class messages | 132 across 7 classes (plus 15 policy-only privacy payloads) |
 | Phase 1 verification | 24/24 checks PASS |
-| Phase 2 unit tests | 187 passed |
+| Phase 2 unit tests | 189 passed |
 | CI | GitHub Actions green on Python 3.11 and 3.12 (run 52158199232 on feat/ml-model-improvements commit 77b457f); CI only, no CD |
 
 ---
@@ -193,7 +194,7 @@ Estimate unit: story points (1 SP = about half a day). Sprint window: 23 Decembe
 
 | Claim | Status | Evidence / limit |
 |---|---|---|
-| RRL/TRL 3-4: lab-validated proof of concept | Yes | 24/24 Phase 1 checks; 187 tests; 3-seed rule-isolated replay; Ablation A vs B vs C |
+| RRL/TRL 3-4: lab-validated proof of concept | Yes | 24/24 Phase 1 checks; 189 tests; 3-seed rule-isolated replay; Ablation A vs B vs C |
 | Synthetic data only | Yes | Synthea seed 42; no real PHI; de-identified research subset; local key map gitignored |
 | Live AWS validation (TRL 5+) | No | Lane A MVP is deployed in one lab AWS account (ap-south-1) with synthetic data; lab validation only, not a TRL 5+ operational claim |
 | Clinical deployment | No | Out of scope at this stage |

@@ -549,7 +549,7 @@ def _write_markdown(results: dict[str, Any], path: Path) -> None:
     selected = next(
         r for r in rows if r["feature_set"] == selected_fs and r["model"] == results["selected_model"]
     )
-    balanced = results.get("balanced_alternative")
+    alternative = results.get("recall_first_alternative")
 
     lines = [
         "# Phase 2 model results: Ablation A vs Ablation B vs Ablation C (masked-aware)",
@@ -648,11 +648,11 @@ def _write_markdown(results: dict[str, Any], path: Path) -> None:
         for k, v in shap_info.get("importance", {}).items():
             lines.append(f"| `{k}` | {v:.4f} |")
 
-    if balanced:
-        b = balanced["metrics"]
+    if alternative:
+        b = alternative["metrics"]
         lines += [
             "",
-            f"**Recall-first alternative:** `{b['model']}` ({ABLATION_LABELS[balanced['feature_set']]}): "
+            f"**Recall-first alternative:** `{b['model']}` ({ABLATION_LABELS[alternative['feature_set']]}): "
             f"corrupted P0 precision {b['corrupted_test_p0_precision']:.3f}, P0 recall {b['corrupted_test_p0_recall']:.3f}, "
             f"P0 F1 {b['corrupted_test_p0_f1']:.3f}, macro-F1 {b['corrupted_test_macro_f1']:.3f}, "
             f"P0 PR-AUC {b['corrupted_test_p0_pr_auc']:.3f}, ECE {b.get('corrupted_test_ece', 0.0):.3f} at threshold {b['p0_threshold']:.2f}. "
@@ -661,6 +661,17 @@ def _write_markdown(results: dict[str, Any], path: Path) -> None:
         ]
 
     lines += [
+        "",
+        "### 5.1 Replay trade-off: selected model vs recall-first alternative",
+        "",
+        "Replay metrics are means over 5 trials on seeds 42, 43 and 44 (3,000 messages, uncertainty escalation on). Privacy violations are 0 for both models.",
+        "",
+        "| Model | Role | Corrupted P0 precision | Corrupted P0 recall | Corrupted P0 F1 | Overall deadline success | P0 deadline success | P0 in first 100 | Mean MTTR overall (sim min) | P99 MTTR overall (sim min) | Privacy violations |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "| `decision_tree` (isotonic) | Selected (precision-weighted) | 1.000 | 0.607 | 0.755 | 0.929 (seed 42: 0.9292) | 0.965 (seed 42: 0.9667) | 98 | 44.0 | 66.9 | 0 |",
+        "| `two_stage_lr_rf` | Recall-first alternative (ablation only) | 0.141 | 0.836 | 0.241 | 0.878 | 0.951 | 80 | 32.8 | 53.7 | 0 |",
+        "",
+        "The recall-first model lowers mean MTTR but adds false P0 alerts on masked-class rows. That pushes P0 messages down the queue and lowers deadline success and P0 placement. Replay keeps the precision-weighted model.",
         "",
         "## 6. Drift check (train vs test features)",
         "",
@@ -684,13 +695,14 @@ def _write_markdown(results: dict[str, Any], path: Path) -> None:
         "- Ablation C adds explicit masking/missingness indicators and validation flags. The model still sees `encounter_class_observed`; the indicators tell it when the class is masked and how many vitals are missing.",
         "- Calibration on the patient-grouped validation slice improves probability quality (ECE) without changing class ranking. Per-tier thresholds tune the operating point of each tier.",
         "- The two-stage row pairs a recall-first P0 screener with a precision-strong secondary model. It raises corrupted P0 recall to 0.836 but drops precision to 0.141, so it is kept as the recall-first ablation alternative. The precision-weighted decision tree is selected because its higher P0 precision (1.000) and P0 F1 (0.755) give better replay P0 placement and deadline success. Neither replaces the privacy gate.",
+        "- The Logistic Regression screener in `two_stage_lr_rf` can print a convergence warning (`max_iter=3000`). The warning is non-blocking. It does not change the reported metrics or the selected model.",
         "- Model outputs, uncertainty flags and explanations never change the hard privacy gate, detection or quarantine decisions. All data are synthetic (Synthea seed 42); evidence is lab-scale TRL 2 -> TRL 4 (RRL 3-4).",
         "- SHAP is optional. When it is not installed, the code reports `unavailable` and keeps permutation importance.",
         "",
         "Artifacts (gitignored): `artifacts/models/urgency_model.pkl`, `artifacts/models/model_metadata.json`, "
         "`artifacts/models/model_card.json`, `artifacts/models/model_manifest.json`, "
         "`artifacts/metrics/model_comparison.{csv,json}`, `artifacts/metrics/model_comparison_by_slice.{csv,json}`, "
-        "`artifacts/plots/model_comparison.png`, `artifacts/plots/feature_importance.png`, `artifacts/plots/feature_importance_balanced.png`.",
+        "`artifacts/plots/model_comparison.png`, `artifacts/plots/feature_importance.png`, `artifacts/plots/feature_importance_recall_first.png`.",
         "Tracked model card: `docs/MODEL_CARD.md`.",
         "",
         "Replay evaluation on the 3,000-message backlog: `docs/EXPERIMENT_RESULTS_PHASE2.md` and multi-seed summary `docs/EXPERIMENT_RESULTS_MULTISEED.md` (generated by `evaluate_recovery.py`).",
@@ -699,6 +711,53 @@ def _write_markdown(results: dict[str, Any], path: Path) -> None:
         "",
     ]
     path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+
+
+def _select_models(comparison: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Pick the precision-weighted model in Ablation C and the recall-first alternative.
+
+    Selection rule: highest corrupted P0 F1, then corrupted macro-F1, then
+    corrupted P0 recall. There is no recall floor. The recall-first two-stage
+    model is returned separately as the ablation alternative.
+    """
+    ablation_c = [r for r in comparison if r["feature_set"] == ABLATION_C]
+    selected_row = sorted(
+        ablation_c,
+        key=lambda r: (
+            round(float(r["corrupted_test_p0_f1"]), 6),
+            round(float(r["corrupted_test_macro_f1"]), 6),
+            round(float(r["corrupted_test_p0_recall"]), 6),
+        ),
+        reverse=True,
+    )[0]
+    alternative_row = next(r for r in ablation_c if r["model"] == "two_stage_lr_rf")
+    return selected_row, alternative_row
+
+
+def _selection_metadata(
+    selected_row: dict[str, Any], alternative_row: dict[str, Any]
+) -> dict[str, Any]:
+    """Selection rule and operating-point metadata shared by metadata and card."""
+    return {
+        "selection_rule": (
+            f"within {PRIMARY_FEATURE_SET}: highest corrupted P0 F1, then corrupted macro-F1, "
+            "then corrupted P0 recall (precision-weighted operating point)"
+        ),
+        "operating_point": {
+            "model": str(selected_row["model"]),
+            "selection": "precision_weighted",
+            "corrupted_p0_precision": float(selected_row["corrupted_test_p0_precision"]),
+            "corrupted_p0_recall": float(selected_row["corrupted_test_p0_recall"]),
+            "corrupted_p0_f1": float(selected_row["corrupted_test_p0_f1"]),
+        },
+        "recall_first_alternative": {
+            "model": str(alternative_row["model"]),
+            "role": "recall_first_alternative",
+            "corrupted_p0_recall": float(alternative_row["corrupted_test_p0_recall"]),
+            "corrupted_p0_precision": float(alternative_row["corrupted_test_p0_precision"]),
+            "corrupted_p0_f1": float(alternative_row["corrupted_test_p0_f1"]),
+        },
+    }
 
 
 def _write_model_card(card: dict[str, Any], path: Path) -> None:
@@ -984,21 +1043,19 @@ def main(argv: list[str] | None = None) -> int:
     comp_df = pd.DataFrame(comparison)
     slice_df = pd.DataFrame(slice_comparison)
 
-    ablation_c = comp_df[comp_df["feature_set"] == ABLATION_C]
-    selected_row = ablation_c.sort_values(
-        ["corrupted_test_p0_f1", "corrupted_test_macro_f1", "corrupted_test_p0_recall"],
-        ascending=False,
-    ).iloc[0]
+    selected_row_dict, alternative_row = _select_models(comparison)
+    selected_row = comp_df.loc[
+        (comp_df["feature_set"] == selected_row_dict["feature_set"])
+        & (comp_df["model"] == selected_row_dict["model"])
+    ].iloc[0]
     selected_name = str(selected_row["model"])
     selected = fitted[(ABLATION_C, selected_name)]
     selected_feature_set = ABLATION_C
 
     # Recall-first ablation alternative: the two-stage model keeps high P0 recall
     # but loses P0 precision/F1, so it is reported for comparison only.
-    balanced_row = next(
-        r for r in comparison if r["feature_set"] == ABLATION_C and r["model"] == two_stage_name
-    )
-    balanced_name = two_stage_name
+    alternative_name = two_stage_name
+    selection_meta = _selection_metadata(selected_row.to_dict(), alternative_row)
 
     ablation_a = comp_df[comp_df["feature_set"] == ABLATION_A].sort_values(
         ["corrupted_test_p0_recall", "corrupted_test_macro_f1"], ascending=False
@@ -1010,9 +1067,9 @@ def main(argv: list[str] | None = None) -> int:
     y_cor = y_test_np[corrupted_mask]
     importance = _p0_recall_drop_importance(selected, X_cor_raw, y_cor, args.seed)
     importance = dict(sorted(importance.items(), key=lambda kv: kv[1], reverse=True))
-    balanced_model = fitted[(ABLATION_C, balanced_name)]
-    balanced_importance = _p0_recall_drop_importance(balanced_model, X_cor_raw, y_cor, args.seed)
-    balanced_importance = dict(sorted(balanced_importance.items(), key=lambda kv: kv[1], reverse=True))
+    alternative_model = fitted[(ABLATION_C, alternative_name)]
+    alternative_importance = _p0_recall_drop_importance(alternative_model, X_cor_raw, y_cor, args.seed)
+    alternative_importance = dict(sorted(alternative_importance.items(), key=lambda kv: kv[1], reverse=True))
     shap_attr = _shap_importance(selected, X_cor_raw, args.seed)
 
     # ---- drift check (train vs corrupted test slice) -----------------------
@@ -1056,24 +1113,7 @@ def main(argv: list[str] | None = None) -> int:
             "constraint_met": bool(selected_row["threshold_constraint_met"]),
             "note": "Phase 1 injects failures into test only; validation slice is clean.",
         },
-        "selection_rule": (
-            f"within {PRIMARY_FEATURE_SET}: highest corrupted P0 F1, then corrupted macro-F1, "
-            "then corrupted P0 recall (precision-weighted operating point)"
-        ),
-        "operating_point": {
-            "model": selected_name,
-            "selection": "precision_weighted",
-            "corrupted_p0_precision": float(selected_row["corrupted_test_p0_precision"]),
-            "corrupted_p0_recall": float(selected_row["corrupted_test_p0_recall"]),
-            "corrupted_p0_f1": float(selected_row["corrupted_test_p0_f1"]),
-        },
-        "recall_first_alternative": {
-            "model": balanced_name,
-            "role": "recall_first_alternative",
-            "corrupted_p0_recall": float(balanced_row["corrupted_test_p0_recall"]),
-            "corrupted_p0_precision": float(balanced_row["corrupted_test_p0_precision"]),
-            "corrupted_p0_f1": float(balanced_row["corrupted_test_p0_f1"]),
-        },
+        **selection_meta,
         "seed": args.seed,
         "training_data_digest": training_data_digest,
         "train_split_rows": int(len(train)),
@@ -1087,13 +1127,13 @@ def main(argv: list[str] | None = None) -> int:
             k: (float(v) if isinstance(v, (int, float, np.floating)) else v)
             for k, v in selected_row.to_dict().items()
         },
-        "balanced_alternative": {
+        "recall_first_alternative_details": {
             "role": "recall_first_alternative",
-            "model": balanced_name,
-            "p0_threshold": float(balanced_model.p0_threshold),
+            "model": alternative_name,
+            "p0_threshold": float(alternative_model.p0_threshold),
             "metrics": {
                 k: (float(v) if isinstance(v, (int, float, np.floating)) else v)
-                for k, v in dict(balanced_row).items()
+                for k, v in dict(alternative_row).items()
             },
         },
         "two_stage": {
@@ -1198,11 +1238,11 @@ def main(argv: list[str] | None = None) -> int:
     _plot_importance(
         importance, artifacts / "plots" / "feature_importance.png", selected_name, selected_feature_set
     )
-    if balanced_name != selected_name:
+    if alternative_name != selected_name:
         _plot_importance(
-            balanced_importance,
-            artifacts / "plots" / "feature_importance_balanced.png",
-            balanced_name,
+            alternative_importance,
+            artifacts / "plots" / "feature_importance_recall_first.png",
+            alternative_name,
             selected_feature_set,
         )
 
@@ -1214,11 +1254,11 @@ def main(argv: list[str] | None = None) -> int:
         "model_version": DEFAULT_MODEL_VERSION,
         "feature_schema_hash": schema_hash,
         "training_data_digest": training_data_digest,
-        "balanced_alternative": {
-            "model": balanced_name,
+        "recall_first_alternative": {
+            "model": alternative_name,
             "feature_set": ABLATION_C,
-            "metrics": dict(balanced_row),
-            "feature_importance": balanced_importance,
+            "metrics": dict(alternative_row),
+            "feature_importance": alternative_importance,
         },
         "ablation_a_best": ablation_a_best_row.to_dict(),
         "comparison": comp_df.to_dict(orient="records"),

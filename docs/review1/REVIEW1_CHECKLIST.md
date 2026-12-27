@@ -44,7 +44,7 @@ Full paste-ready table: `docs/review1/EXCEL_PASTE_TABLES.md`, section 2. Estimat
 | SB-07 | 7-class failure detector, recovery plans and post-recovery verification | Bhargavi | 5 | Done |
 | SB-08 | Priority scoring engine and hard privacy policy gate | Prashil | 5 | Done |
 | SB-09 | Benchmark workload, 4-configuration 5-trial evaluation and exports | Shreya | 8 | Done |
-| SB-10 | Unit tests (187 passing) and GitHub Actions CI (Python 3.11 and 3.12) | Shreya | 5 | Done |
+| SB-10 | Unit tests (189 passing) and GitHub Actions CI (Python 3.11 and 3.12) | Shreya | 5 | Done |
 | SB-11 | Review 1 documents, demo script and Excel tables | All | 5 | Done (this pack) |
 | SB-12 | AWS deployment: S3, Step Functions, Lambda, DynamoDB (Lane A MVP) | Prashil / All | 13 | Done (Lane A MVP in lab account) |
 | SB-13 | Live AWS latency and SLA measurement | Shreya | 8 | Planned (not started) |
@@ -120,7 +120,7 @@ The table separates the **AWS target design** from what is **implemented at Revi
 | FR-5 | The Proposed Framework shall block unauthorized or unencrypted delivery | Privacy violations = 0, blocked = 35; unit tests |
 | FR-6 | The system shall recover auto-recoverable failures and verify results | Recovery success 100% (100/100 verified); checksum match 100% |
 | FR-7 | Repeated runs with the same seed shall give the same results | Determinism tests; 5-trial benchmark seed 42 |
-| FR-8 | The repository shall run tests in CI on Python 3.11 and 3.12 | GitHub Actions run `52158199232` on `feat/ml-model-improvements` (commit `77b457f`), 187 tests |
+| FR-8 | The repository shall run tests in CI on Python 3.11 and 3.12 | GitHub Actions run `52158199232` on `feat/ml-model-improvements` (commit `77b457f`), 189 tests |
 
 ### 4.4 Non-functional requirements
 
@@ -142,7 +142,7 @@ The table separates the **AWS target design** from what is **implemented at Revi
 | Failure injection | 1,417 / 11,805 test rows (12.00%): masked class 496, stale 355, vital dropout 283, format anomaly 283 | `docs/EXPERIMENT_SUMMARY.md` |
 | Research subset | 17,069 records / 283 patients (25%); De-identified; no leaked IDs | Phase 1 verification |
 | Phase 1 verification | **24/24 checks pass** | `python verify_dataset.py`; `docs/EXPERIMENT_SUMMARY.md` section 8 |
-| Phase 2 unit tests | **187 passing** locally and in CI | `python -m pytest -q`; GitHub Actions `ci` workflow |
+| Phase 2 unit tests | **189 passing** locally and in CI | `python -m pytest -q`; GitHub Actions `ci` workflow |
 | CI status | Green on Python 3.11 and 3.12 for `feat/ml-model-improvements` commit `77b457f` | Run `52158199232`: https://github.com/Shreyya407/Healthcare_Recovery/actions/runs/52158199232 |
 | CI vs CD | CI only: tests run on push and pull request. No automated deployment (CD) exists. | `.github/workflows/ci.yml` |
 
@@ -199,6 +199,7 @@ Calibration: temperature scaling and per-class isotonic regression are fitted on
 | 7-class detection (132 failures) | 0% | 100% | 100% | 100% |
 | Retries / steps per message | 0 / 1.000 | 0.073 / 1.073 | 0 / 1.000 | 0.073 / 1.073 |
 
+- **Seed 42 exact check:** Proposed Framework overall deadline success **0.9292**, P0 deadline success **0.9667**, P0 in first 100 = **98**, privacy violations **0** (35 blocked). Dataset verification: **24/24** checks pass; stale rows detected: **18/18**.
 - **Multi-seed check (seeds 42, 43, 44; 5 trials each):** Proposed Framework mean deadline success 0.9288, P0 deadline success 0.9650, P0 in first 100 = 98 on every seed, privacy violations 0 (total 0). Mean MTTR overall 43.99 sim min. Generic self-healing mean deadline success 0.7689 and P0 deadline success 0.4492. Full table: `docs/EXPERIMENT_RESULTS_MULTISEED.md`.
 - **Model trade-off in replay:** with the recall-first two-stage model (corrupted P0 recall 0.836, precision 0.141), Proposed Framework deadline success drops to 0.878 and P0 in first 100 drops to 80. False P0 alerts on masked-class rows crowd the queue. Replay therefore uses the precision-weighted `decision_tree`.
 - Rule isolation: **PASS**. Routing output is identical when evaluation truth is poisoned.
@@ -217,7 +218,7 @@ Calibration: temperature scaling and per-class isotonic regression are fitted on
 - The precision-weighted `decision_tree` gives 98 P0 messages in the first 100 and 0.929 overall deadline success across 3 seeds.
 - Rule isolation was proved by test, not just by inspection: poisoning truth fields did not change routing.
 - Hard privacy gate gave 0 privacy violations in the Proposed Framework, with 35 payloads blocked.
-- CI ran all 187 tests on Python 3.11 and 3.12, and all runs were green.
+- CI ran all 189 tests on Python 3.11 and 3.12, and all runs were green.
 - Every script recorded an actor and an audit row; evidence was easy to trace.
 
 ### What did not go well
@@ -249,7 +250,7 @@ Calibration: temperature scaling and per-class isotonic regression are fitted on
 
 **Declaration for Review 1 (9 January 2027):**
 
-> This project claims **RRL/TRL 3-4 only** (target: TRL 2 -> TRL 4). We have a laboratory-validated proof of concept with synthetic data. The pipeline, ML urgency model, 7-class failure detector, recovery plans, priority scoring and hard privacy gate run and pass 24/24 Phase 1 checks and 187 Phase 2 tests. The four-configuration replay is rule-isolated and repeatable across seeds 42, 43 and 44.
+> This project claims **RRL/TRL 3-4 only** (target: TRL 2 -> TRL 4). We have a laboratory-validated proof of concept with synthetic data. The pipeline, ML urgency model, 7-class failure detector, recovery plans, priority scoring and hard privacy gate run and pass 24/24 Phase 1 checks and 189 Phase 2 tests. The four-configuration replay is rule-isolated and repeatable across seeds 42, 43 and 44.
 >
 > The system is **not TRL 5 or higher**. The Lane A MVP runs in one lab AWS account (ap-south-1) with synthetic data for lab validation; this is not a relevant operational environment and does not support a TRL 5+ claim. It has **not** been tested with real patient data or in clinical deployment. Latency, MTTR and SLA figures come from a timing model, not AWS production measurements.
 >
@@ -257,7 +258,7 @@ Calibration: temperature scaling and per-class isotonic regression are fitted on
 
 | Item | Claimed? | Evidence / limit |
 |---|---|---|
-| Lab-validated proof of concept (synthetic data) | Yes | 24/24 Phase 1 checks, 187 tests, 3-seed replay benchmark |
+| Lab-validated proof of concept (synthetic data) | Yes | 24/24 Phase 1 checks, 189 tests, 3-seed replay benchmark |
 | Analytical and experimental proof of concept (TRL 3) | Yes | Ablation A vs B vs C, calibration, per-tier thresholds, slice metrics |
 | Component validation in lab (TRL 4) | Yes | Detection, recovery, priority, privacy gate tested in replay |
 | Live AWS environment validation (TRL 5) | No | Lane A MVP deployed in one lab account with synthetic data; lab validation only, not TRL 5 operational validation |

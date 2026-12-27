@@ -98,6 +98,7 @@ Say these numbers one by one:
 - "Mean/P99 MTTR for P0: generic 105.64/142.12 min; Proposed 14.81/32.17 min."
 - "Deadline success overall: 77.2% FIFO, 76.8% generic, 93.3% priority-only, 92.9% Proposed."
 - "P0 deadline success: 44.6% FIFO, 44.7% generic, 97.0% priority-only, 96.7% Proposed."
+- "In exact decimals for Proposed: overall deadline success 0.9292 and P0 deadline success 0.9667."
 - "P0 SLA violation: 55.4%, 55.3%, 3.0%, 3.3%."
 - "Recovery success: 0%, 100%, 0%, 100%."
 - "Data integrity and checksum: Proposed 100% and 100%."
@@ -124,7 +125,7 @@ Say:
 - "CI runs on every push and pull request. It installs requirements and runs `python -m pytest -q` on Python 3.11 and 3.12."
 - "On `feat/ml-model-improvements` commit `77b457f`, both Python 3.11 and 3.12 are green."
 - "CI only, no CD. We do not have a deployment workflow. Nothing deploys to AWS automatically."
-- "Local count: 187 tests pass."
+- "Local count: 189 tests pass."
 
 ### 12:45 - 13:30 Backlog coordination and handoff
 Say:
@@ -183,7 +184,7 @@ Say:
 
 ### 18:45 - 19:00 Close (Bhargavi)
 Say:
-- "To sum up: synthetic data with zero patient leakage, 24 of 24 Phase 1 checks, 187 passing tests, Ablation C with the calibrated decision tree reaches P0 precision 1.000 and 98 P0 messages in the first 100, the Proposed Framework reaches 92.9% overall deadline success and 96.7% P0 deadline success with 0 privacy violations, and CI is green on Python 3.11 and 3.12."
+- "To sum up: synthetic data with zero patient leakage, 24 of 24 Phase 1 checks, 189 passing tests, Ablation C with the calibrated decision tree reaches P0 precision 1.000 and 98 P0 messages in the first 100, the Proposed Framework reaches 92.9% overall deadline success and 96.7% P0 deadline success with 0 privacy violations, and CI is green on Python 3.11 and 3.12."
 - "We claim RRL/TRL 3-4: a lab-validated proof of concept. The Lane A MVP runs in one lab AWS account. We do not claim TRL 5+, clinical use or CD."
 - "Thank you. We can take questions."
 

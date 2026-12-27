@@ -314,6 +314,13 @@ Phase 2 adds model training (`train_model.py`), failure detection (7 classes), d
 
 - Model protocol: Ablation A (metadata-only baseline), Ablation B (+ observed `encounter_class_observed`) and Ablation C (masked-aware indicators), with calibration, per-tier thresholds, per-tier precision/recall/F1, PR-AUC and ECE on clean, corrupted, full and corruption-subtype slices. Thresholds use a validation constraint of P0 recall >= 0.75, then maximise P0 F1.
 - Selection: within Ablation C, maximise corrupted P0 F1, then macro-F1, then P0 recall. The selected precision-weighted decision tree (corrupted P0 precision 1.000, recall 0.607, F1 0.755) has few false P0 alerts, so replay P0 placement and deadline success are better. The recall-first two-stage model (recall 0.836, precision 0.141, F1 0.241) is kept as an ablation alternative only; its false P0 alerts on masked-class rows lower replay P0 placement and deadline success.
+- Trade-off (replay, 3 seeds, 5 trials; synthetic data only):
+
+| Model | Role | Corrupted P0 precision | Corrupted P0 recall | Corrupted P0 F1 | Overall deadline success | P0 deadline success | P0 in first 100 | Mean MTTR overall (sim min) | P99 MTTR overall (sim min) | Privacy violations |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `decision_tree` (isotonic) | Selected (precision-weighted) | 1.000 | 0.607 | 0.755 | 0.929 (seed 42: 0.9292) | 0.965 (seed 42: 0.9667) | 98 | 44.0 | 66.9 | 0 |
+| `two_stage_lr_rf` | Recall-first alternative (ablation only) | 0.141 | 0.836 | 0.241 | 0.878 | 0.951 | 80 | 32.8 | 53.7 | 0 |
+- The Logistic Regression screener in `two_stage_lr_rf` can print a convergence warning (`max_iter=3000`). The warning is non-blocking and does not change the reported metrics or the selected model.
 - Replay configurations: FIFO baseline, generic self-healing, clinical-priority-only, and Proposed Framework. Only the Proposed Framework enforces the hard privacy gate. Routing never reads ground truth, benchmark truth or Phase 1 rule outputs.
 - Benchmark: 5 repeated trials on the 3,000-message backlog with all 7 failure classes and injected unauthorized-destination/unencrypted payloads.
 
