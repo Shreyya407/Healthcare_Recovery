@@ -43,6 +43,8 @@ vendor/
 # Small, PHI-free Phase 2 result exports for the team Excel log
 !docs/EXPERIMENT_RESULTS_PHASE2.csv
 !docs/EXPERIMENT_RESULTS_PHASE2.jsonl
+!docs/EXPERIMENT_RESULTS_MULTISEED.csv
+!docs/EXPERIMENT_RESULTS_MULTISEED.json
 
 # FHIR JSON / XML bundles from Synthea (payload realism sample)
 output/**/*.json

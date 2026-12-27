@@ -261,6 +261,82 @@ def _simulate_trial(
     }
 
 
+MULTISEED_METRICS: tuple[str, ...] = (
+    "mttr_minutes_mean_overall",
+    "mttr_minutes_p99_overall",
+    "mttr_minutes_mean_p0",
+    "mttr_minutes_p99_p0",
+    "deadline_success_rate",
+    "p0_deadline_success_rate",
+    "p0_sla_violation_rate",
+    "recovery_success_rate",
+    "data_integrity_rate",
+    "checksum_match_rate",
+    "privacy_blocked",
+    "privacy_violations",
+    "needs_review_total",
+    "p0_mean_position",
+    "p0_in_first_100",
+    "recovery_attempts_total",
+    "processing_steps_per_message",
+)
+
+
+def summarise_multiseed(
+    per_seed: Mapping[int, Mapping[str, Any]],
+    *,
+    configurations: Iterable[str] = CONFIGURATIONS,
+    metrics: Iterable[str] = MULTISEED_METRICS,
+) -> dict[str, Any]:
+    """Aggregate per-seed evaluation results into mean, std and 95% CI.
+
+    ``per_seed`` maps seed -> result dict from :func:`evaluate_benchmark`.
+    For each configuration and metric: mean, sample std, 95% CI half-width
+    (normal approximation, None when fewer than two seeds), min and max.
+    Privacy violations also report the total and an all-zero flag.
+    """
+    seeds = sorted(int(s) for s in per_seed)
+    out: dict[str, Any] = {"seeds": seeds, "n_seeds": len(seeds), "configs": {}}
+    for name in configurations:
+        per_metric: dict[str, dict[str, Any]] = {}
+        for key in metrics:
+            vals = [
+                per_seed[s]["configs"][name].get(key)
+                for s in seeds
+                if per_seed[s]["configs"][name].get(key) is not None
+            ]
+            nums = [float(v) for v in vals]
+            n = len(nums)
+            if n == 0:
+                per_metric[key] = {
+                    "n": 0,
+                    "mean": None,
+                    "std": None,
+                    "ci95_half_width": None,
+                    "min": None,
+                    "max": None,
+                }
+                continue
+            mean = float(np.mean(nums))
+            std = float(np.std(nums, ddof=1)) if n > 1 else None
+            half = float(1.96 * std / np.sqrt(n)) if std is not None else None
+            per_metric[key] = {
+                "n": n,
+                "mean": round(mean, 4),
+                "std": round(std, 4) if std is not None else None,
+                "ci95_half_width": round(half, 4) if half is not None else None,
+                "ci95_low": round(mean - half, 4) if half is not None else None,
+                "ci95_high": round(mean + half, 4) if half is not None else None,
+                "min": round(min(nums), 4),
+                "max": round(max(nums), 4),
+            }
+            if key == "privacy_violations":
+                per_metric[key]["total"] = int(sum(nums))
+                per_metric[key]["all_zero"] = all(v == 0 for v in nums)
+        out["configs"][name] = {"metrics": per_metric}
+    return out
+
+
 def evaluate_benchmark(
     messages: Iterable[Mapping[str, Any]],
     meta: Mapping[str, Any],
@@ -270,6 +346,7 @@ def evaluate_benchmark(
     seed: int = DEFAULT_SEED,
     cfg: ReplayConfig | None = None,
     gate: PrivacyPolicyGate | None = None,
+    run_metadata: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run all four configurations over repeated trials and return metrics."""
     if trials < 1:
@@ -430,6 +507,7 @@ def evaluate_benchmark(
             "checksum_match_rate": _mean_key("checksum_match_rate"),
             "privacy_blocked": privacy_blocked,
             "privacy_violations": privacy_violations,
+            "needs_review_total": summary.needs_review_total,
             "detection_rate_overall": detection["overall_rate"],
             "detection_overall_detected": detection["overall_detected"],
             "detection_overall_total": detection["overall_total"],
@@ -445,7 +523,15 @@ def evaluate_benchmark(
             "retries_per_message": round(attempts / len(original), 4) if original else 0.0,
         }
 
-    return {"configs": configs, "trials": trial_rows}
+    meta_out: dict[str, Any] = {
+        "seed": int(seed),
+        "trials": int(trials),
+        "workload_messages": len(original),
+    }
+    if run_metadata:
+        meta_out.update({str(k): v for k, v in run_metadata.items()})
+    meta_out["seed"] = int(seed)
+    return {"configs": configs, "trials": trial_rows, "run_metadata": meta_out}
 
 
 def assert_rule_isolation(
