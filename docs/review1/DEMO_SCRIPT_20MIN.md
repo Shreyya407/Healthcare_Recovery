@@ -17,7 +17,7 @@
 **Before you start:** open these windows in order:
 1. Terminal at repo root, environment ready.
 2. `README.md` or `docs/PHASE2_ARCHITECTURE.md` (architecture diagram or table).
-3. GitHub Actions page for run `52158199232` (green CI on `feat/ml-model-improvements`, commit `77b457f`): https://github.com/Shreyya407/Healthcare_Recovery/actions/runs/52158199232
+3. GitHub Actions page for run `52161490051` (green CI on `feat/ml-model-improvements`, commit `eaf3715`): https://github.com/Shreyya407/Healthcare_Recovery/actions/runs/52161490051
 4. `docs/review1/EXCEL_PASTE_TABLES.md` for numbers if the laptop fails.
 
 ---
@@ -120,7 +120,7 @@ python -m pytest tests/test_benchmark.py tests/test_replay.py -q
 Show that all tests pass.
 
 ### 11:30 - 12:45 CI status and what CI does not do
-Show the GitHub Actions run `52158199232` in the browser.
+Show the GitHub Actions run `52161490051` in the browser.
 Say:
 - "CI runs on every push and pull request. It installs requirements and runs `python -m pytest -q` on Python 3.11 and 3.12."
 - "On `feat/ml-model-improvements` commit `77b457f`, both Python 3.11 and 3.12 are green."
@@ -215,7 +215,7 @@ Close line (any member):
 
 - [ ] Each speaker knows their own segment and speaks only in their slot.
 - [ ] Terminal is at repo root; Python environment is active.
-- [ ] Browser tab shows green CI run `52158199232` (Python 3.11 and 3.12).
+- [ ] Browser tab shows green CI run `52161490051` (Python 3.11 and 3.12).
 - [ ] `docs/review1/EXCEL_PASTE_TABLES.md` is open as fallback.
 - [ ] No secrets, `.env` files, `phi_key_map.csv` or personal paths on screen.
 - [ ] Say "simulated" when showing MTTR, latency or SLA numbers.

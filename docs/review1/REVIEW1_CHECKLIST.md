@@ -120,7 +120,7 @@ The table separates the **AWS target design** from what is **implemented at Revi
 | FR-5 | The Proposed Framework shall block unauthorized or unencrypted delivery | Privacy violations = 0, blocked = 35; unit tests |
 | FR-6 | The system shall recover auto-recoverable failures and verify results | Recovery success 100% (100/100 verified); checksum match 100% |
 | FR-7 | Repeated runs with the same seed shall give the same results | Determinism tests; 5-trial benchmark seed 42 |
-| FR-8 | The repository shall run tests in CI on Python 3.11 and 3.12 | GitHub Actions run `52158199232` on `feat/ml-model-improvements` (commit `77b457f`), 189 tests |
+| FR-8 | The repository shall run tests in CI on Python 3.11 and 3.12 | GitHub Actions run `52161490051` on `feat/ml-model-improvements` (commit `eaf3715`), 189 tests |
 
 ### 4.4 Non-functional requirements
 
@@ -143,7 +143,7 @@ The table separates the **AWS target design** from what is **implemented at Revi
 | Research subset | 17,069 records / 283 patients (25%); De-identified; no leaked IDs | Phase 1 verification |
 | Phase 1 verification | **24/24 checks pass** | `python verify_dataset.py`; `docs/EXPERIMENT_SUMMARY.md` section 8 |
 | Phase 2 unit tests | **189 passing** locally and in CI | `python -m pytest -q`; GitHub Actions `ci` workflow |
-| CI status | Green on Python 3.11 and 3.12 for `feat/ml-model-improvements` commit `77b457f` | Run `52158199232`: https://github.com/Shreyya407/Healthcare_Recovery/actions/runs/52158199232 |
+| CI status | Green on Python 3.11 and 3.12 for `feat/ml-model-improvements` commit `eaf3715` | Run `52161490051`: https://github.com/Shreyya407/Healthcare_Recovery/actions/runs/52161490051 |
 | CI vs CD | CI only: tests run on push and pull request. No automated deployment (CD) exists. | `.github/workflows/ci.yml` |
 
 ### 5.2 Test case highlights
