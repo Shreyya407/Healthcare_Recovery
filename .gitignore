@@ -238,6 +238,8 @@ logs/lane_a_integration_report.json
 
 # Local Review 1 handout files (keep out of Git)
 Review1 documents/
+# Generated Review 1 documents (local only; never commit)
+output/review1_docs/
 
 # ---------------------------------------------------------------------------
 # 10. Explicitly tracked (do not ignore) - documentation & templates
