@@ -236,6 +236,9 @@ lane_a_integration_*.json
 logs/lane_a_smoke_report.json
 logs/lane_a_integration_report.json
 
+# Local Review 1 handout files (keep out of Git)
+Review1 documents/
+
 # ---------------------------------------------------------------------------
 # 10. Explicitly tracked (do not ignore) - documentation & templates
 # ---------------------------------------------------------------------------
