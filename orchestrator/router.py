@@ -97,6 +97,8 @@ class DeliveryResult:
     recovery_action: str | None = None
     policy_reasons: tuple[str, ...] = ()
     policy_blocked: bool = False
+    needs_review: bool = False
+    review_reason: str | None = None
 
 
 @dataclass
@@ -115,6 +117,7 @@ class ReplayMetrics:
     privacy_blocked: int = 0
     privacy_violations: int = 0
     quarantined: int = 0
+    needs_review_total: int = 0
     outcomes: dict[str, int] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
@@ -133,6 +136,7 @@ class ReplayMetrics:
             "privacy_blocked": self.privacy_blocked,
             "privacy_violations": self.privacy_violations,
             "quarantined": self.quarantined,
+            "needs_review_total": self.needs_review_total,
             "outcomes": dict(sorted(self.outcomes.items())),
         }
 
@@ -180,30 +184,77 @@ def heuristic_urgency(features: Mapping[str, Any]) -> str:
     return "P2"
 
 
-def model_urgency_fn(model: Any) -> UrgencyFn:
-    """Wrap a trained UrgencyModel as a feature-mapping -> tier function."""
+def model_urgency_fn(model: Any, *, escalate: bool = False) -> UrgencyFn:
+    """Wrap a trained model as a feature-mapping -> tier function.
 
-    def _predict(features: Mapping[str, Any]) -> str:
+    With ``escalate=True`` the function returns :class:`TierDecision` objects:
+    ``needs_review`` rows use the conservative backoff tier (borderline or
+    masked P1 -> P0, masked P2 -> P1). Schema, detection and privacy gates run
+    before this function and are never changed by escalation.
+    """
+
+    cache: dict[Any, Any] = {}
+
+    def _cache_key(features: Mapping[str, Any]) -> tuple[Any, ...]:
+        key = []
+        for feat in model.feature_names:
+            value = features.get(feat)
+            try:
+                hash(value)
+            except TypeError:
+                value = repr(value)
+            key.append((feat, value))
+        return tuple(key)
+
+    def _predict(features: Mapping[str, Any]):
+        key = _cache_key(features)
+        if key in cache:
+            return cache[key]
         row = model.row_from_features(dict(features))
         try:
-            tier = model.predict_tier(pd.DataFrame([row]))[0]
+            df = pd.DataFrame([row])
+            if escalate:
+                decision = model.predict_uncertainty(df)[0]
+                tier = decision.conservative_tier or decision.tier
+                if hasattr(model, "predict_uncertainty"):
+                    from pipelines.inference import TierDecision
+
+                    out: Any = TierDecision(
+                        tier=tier,
+                        needs_review=decision.needs_review,
+                        reason=decision.reason,
+                        conservative_tier=tier,
+                    )
+                    cache[key] = out
+                    return out
+                cache[key] = tier
+                return tier
+            tier = model.predict_tier(df)[0]
         except Exception:
             # Invalid or incomplete observed features fall back to P1 rather
             # than a private rule or ground truth.
+            if escalate:
+                from pipelines.inference import TierDecision
+
+                out = TierDecision(tier="P1", needs_review=True, reason="prediction_error", conservative_tier="P1")
+                cache[key] = out
+                return out
+            cache[key] = "P1"
             return "P1"
+        cache[key] = tier
         return tier
 
     return _predict
 
 
-def load_model_urgency_fn(model_path: str | Path | None = None) -> UrgencyFn:
+def load_model_urgency_fn(model_path: str | Path | None = None, *, escalate: bool = False) -> UrgencyFn:
     """Load the trained urgency model and return its tier prediction function."""
     from pipelines.inference import UrgencyModel
 
     path = Path(model_path) if model_path is not None else DEFAULT_MODEL_PATH
     if not path.exists():
         raise FileNotFoundError(f"Urgency model not found: {path}")
-    return model_urgency_fn(UrgencyModel.load(path))
+    return model_urgency_fn(UrgencyModel.load(path), escalate=escalate)
 
 
 def _message_features(msg: Mapping[str, Any]) -> dict[str, Any]:
@@ -250,6 +301,7 @@ def _summarise(
         if r.delivered and r.policy_blocked:
             m.privacy_violations += 1
 
+    m.needs_review_total = sum(1 for r in results if r.needs_review)
     p0_positions: list[int] = []
     for r in results:
         msg = gt_by_id.get(r.message_id, {})
@@ -349,6 +401,7 @@ def _priority_recovery_replay(
 
     immediate: dict[str, DeliveryResult] = {}
     candidates: list[tuple[str, PriorityInput]] = []
+    review_flags: dict[str, tuple[bool, str | None]] = {}
 
     for msg in msgs:
         mid = str(msg.get("message_id", ""))
@@ -382,7 +435,22 @@ def _priority_recovery_replay(
             )
             continue
 
-        tier = fn(feats) if priority else "P2"
+        tier = "P2"
+        needs_review = False
+        review_reason: str | None = None
+        if priority:
+            raw = fn(feats)
+            if isinstance(raw, tuple):
+                tier = str(raw[0])
+                needs_review = bool(raw[1]) if len(raw) > 1 else False
+                review_reason = raw[2] if len(raw) > 2 else None
+            elif hasattr(raw, "tier") and not isinstance(raw, str):
+                tier = str(getattr(raw, "tier"))
+                needs_review = bool(getattr(raw, "needs_review", False))
+                review_reason = getattr(raw, "reason", None)
+            else:
+                tier = str(raw)
+        review_flags[mid] = (needs_review, review_reason)
         p_input = PriorityInput(
             urgency=tier,
             severity=detection.severity,
@@ -420,6 +488,8 @@ def _priority_recovery_replay(
                 priority=p_res,
                 failure_class=detection.failure_class,
                 recovery_action=action,
+                needs_review=review_flags.get(mid, (False, None))[0],
+                review_reason=review_flags.get(mid, (False, None))[1],
             )
         )
     results.extend(immediate.values())
