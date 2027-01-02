@@ -179,11 +179,16 @@ ENV/
 pip-wheel-metadata/
 
 # ---------------------------------------------------------------------------
-# 6. Node (only if a dashboard/simulator UI is added later)
+# 6. Node (webapp/ operator console)
 # ---------------------------------------------------------------------------
 node_modules/
 .npm/
 *.tsbuildinfo
+# Amplify generated outputs may contain environment-specific values
+amplify_outputs.json
+**/amplify_outputs.json
+# Keep the placeholder template tracked
+!webapp/.env.example
 
 # ---------------------------------------------------------------------------
 # 7. OS and IDE files

@@ -22,10 +22,11 @@ import os
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from api.auth import require_auth
 from api.scenarios import scenario_definitions
 from aws.lane_a.memory_adapters import InMemoryDynamoDB, InMemoryS3
 from aws.lane_a.runner import run_pipeline
@@ -730,19 +731,19 @@ def health() -> dict[str, Any]:
     return get_health()
 
 
-@app.get("/api/metrics/summary")
+@app.get("/api/metrics/summary", dependencies=[Depends(require_auth)])
 def metrics_summary() -> dict[str, Any]:
     return get_metrics_summary()
 
 
-@app.get("/api/pipelines/status")
+@app.get("/api/pipelines/status", dependencies=[Depends(require_auth)])
 def pipelines_status(mode: str = Query(default="local")) -> dict[str, Any]:
     if mode not in {"local", "aws"}:
         raise HTTPException(status_code=400, detail="mode must be 'local' or 'aws'")
     return get_pipelines_status(mode)
 
 
-@app.post("/api/recovery/simulate")
+@app.post("/api/recovery/simulate", dependencies=[Depends(require_auth)])
 def recovery_simulate(payload: SimulateRequest) -> dict[str, Any]:
     try:
         return simulate_recovery(payload)
@@ -750,11 +751,11 @@ def recovery_simulate(payload: SimulateRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from None
 
 
-@app.get("/api/evaluation/replay")
+@app.get("/api/evaluation/replay", dependencies=[Depends(require_auth)])
 def evaluation_replay() -> dict[str, Any]:
     return get_replay_comparison()
 
 
-@app.get("/api/audit")
+@app.get("/api/audit", dependencies=[Depends(require_auth)])
 def audit(actor: str | None = Query(default=None), limit: int = Query(default=100, ge=1, le=500)) -> dict[str, Any]:
     return get_audit_entries(actor, limit)
