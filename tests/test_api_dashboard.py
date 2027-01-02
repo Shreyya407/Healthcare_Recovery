@@ -212,6 +212,8 @@ def test_audit_endpoint_returns_sanitized_entries_and_actor_filter():
     assert resp.status_code == 200
     body = resp.json()
     assert isinstance(body["entries"], list)
+    assert body["total"] > 0
+    assert body["source"] in {"logs/action_audit_log.jsonl", "ACTION_LOG.md"}
     for entry in body["entries"]:
         assert entry["actor"] == "Prashil"
         for forbidden in ("sha256_checksums", "input_artifacts", "output_artifacts"):

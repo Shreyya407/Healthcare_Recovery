@@ -1,7 +1,7 @@
 import {
   AlertTriangle,
   CheckCircle2,
-  FlaskConical,
+  Info,
   Play,
   ShieldAlert,
   ShieldCheck,
@@ -15,14 +15,20 @@ import { StatusBadge } from "../components/StatusBadge";
 import type { SimulateResult } from "../types";
 
 const FAILURE_TYPES: { value: string; label: string }[] = [
-  { value: "network_interruption", label: "network_interruption (transport timeout)" },
-  { value: "ingestion_failure", label: "ingestion_failure (lag > 24h)" },
-  { value: "processing_error", label: "processing_error (masked encounter class)" },
-  { value: "storage_failure", label: "storage_failure (partial vital dropout)" },
-  { value: "dependency_failure", label: "dependency_failure (upstream unavailable)" },
-  { value: "invalid_format", label: "invalid_format (schema parse failure)" },
-  { value: "privacy_violation", label: "privacy_violation (direct identifiers)" },
-  { value: "none", label: "none (clean control message)" },
+  { value: "network_interruption", label: "Network Interruption" },
+  { value: "ingestion_failure", label: "Ingestion Delay (>24h)" },
+  { value: "processing_error", label: "Processing Error (Masked Class)" },
+  { value: "storage_failure", label: "Storage Failure (Partial Data)" },
+  { value: "dependency_failure", label: "Dependency Unavailability" },
+  { value: "invalid_format", label: "Invalid Payload Format" },
+  { value: "privacy_violation", label: "Privacy Policy Violation" },
+  { value: "none", label: "No Failure (Control)" },
+];
+
+const URGENCY_LABELS: { value: string; label: string }[] = [
+  { value: "P0", label: "Critical (P0)" },
+  { value: "P1", label: "Urgent (P1)" },
+  { value: "P2", label: "Routine (P2)" },
 ];
 
 function stepTone(resultText: string): "ok" | "err" | "warn" | "neutral" {
@@ -84,34 +90,31 @@ export default function Simulator({ token }: { token: string | null }) {
             Simulated Operation
           </StatusBadge>
         </div>
-        <span className="tiny mono subtle">
-          Privacy gate enforced server-side · zero AWS resources mutated
-        </span>
+        <span className="tiny mono subtle">No AWS resources modified</span>
       </div>
 
       <div className="notice notice-info">
-        <FlaskConical size={14} aria-hidden="true" />
+        <Info size={15} aria-hidden="true" />
         <span>
-          Injects a synthetic incident against the backend policy engine and recovery planner.
-          Simulated audit records are <strong>not</strong> written to{" "}
-          <span className="mono">ACTION_LOG.md</span>.
+          Runs a synthetic incident through the backend detector, priority engine, privacy policy
+          gate, and verifier. Simulated results are not written to the audit log.
         </span>
       </div>
 
       <div className="sim-grid">
-        {/* Input Form Panel */}
+        {/* Configuration Panel */}
         <section className="panel">
           <div className="panel-header">
             <h3 className="panel-title">
-              <ShieldAlert size={14} aria-hidden="true" />
-              Incident Configuration
+              <ShieldAlert size={15} aria-hidden="true" />
+              Incident Parameters
             </h3>
           </div>
           <form className="panel-body form-stack" onSubmit={onSubmit}>
             <label className="field-label">
               Failure scenario
               <select
-                className="select mono"
+                className="select"
                 value={failureType}
                 onChange={(e) => setFailureType(e.target.value)}
               >
@@ -124,22 +127,24 @@ export default function Simulator({ token }: { token: string | null }) {
             </label>
 
             <label className="field-label">
-              Clinical urgency tier
+              Clinical urgency
               <select
-                className="select mono"
+                className="select"
                 value={urgency}
                 onChange={(e) => setUrgency(e.target.value)}
               >
-                <option value="P0">P0 — Critical</option>
-                <option value="P1">P1 — Urgent</option>
-                <option value="P2">P2 — Routine</option>
+                {URGENCY_LABELS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </label>
 
             <label className="toggle-row">
               <span className="toggle-row-text">
-                <span className="toggle-row-title">PHI present</span>
-                <span className="toggle-row-desc">Record carries protected identifier fields</span>
+                <span className="toggle-row-title">Protected identifiers present</span>
+                <span className="toggle-row-desc">Treat payload as PHI</span>
               </span>
               <input
                 type="checkbox"
@@ -150,8 +155,8 @@ export default function Simulator({ token }: { token: string | null }) {
 
             <label className="toggle-row">
               <span className="toggle-row-text">
-                <span className="toggle-row-title">Destination approved</span>
-                <span className="toggle-row-desc">Target matches sensitivity policy allowlist</span>
+                <span className="toggle-row-title">Approved destination</span>
+                <span className="toggle-row-desc">Target allowed by privacy policy</span>
               </span>
               <input
                 type="checkbox"
@@ -161,8 +166,8 @@ export default function Simulator({ token }: { token: string | null }) {
             </label>
 
             <button className="btn btn-primary" type="submit" disabled={loading}>
-              <Play size={13} aria-hidden="true" />
-              {loading ? "Running simulation…" : "Run Simulation"}
+              <Play size={14} aria-hidden="true" />
+              {loading ? "Running…" : "Run Simulation"}
             </button>
           </form>
         </section>
@@ -176,16 +181,16 @@ export default function Simulator({ token }: { token: string | null }) {
           {!result && !error && !loading && (
             <StatePanel
               kind="empty"
-              title="Ready to simulate"
-              description="Configure a failure scenario and clinical/privacy attributes, then click Run Simulation to inspect the full recovery decision timeline."
+              title="No simulation executed"
+              description="Select a scenario and urgency level, then click Run Simulation to view the decision timeline and policy outcome."
             />
           )}
 
           {loading && (
             <StatePanel
               kind="loading"
-              title="Evaluating policy & recovery plan…"
-              description="Running server-side detector, priority scorer, fail-closed privacy gate, and verifier."
+              title="Running recovery evaluation…"
+              description="Checking failure class, priority score, privacy gate, and verification rules."
             />
           )}
 
@@ -193,15 +198,15 @@ export default function Simulator({ token }: { token: string | null }) {
             <>
               <div className={`notice ${blocked ? "notice-err" : "notice-ok"}`}>
                 {blocked ? (
-                  <XCircle size={15} aria-hidden="true" />
+                  <XCircle size={16} aria-hidden="true" />
                 ) : (
-                  <ShieldCheck size={15} aria-hidden="true" />
+                  <ShieldCheck size={16} aria-hidden="true" />
                 )}
                 <span>
-                  <strong>Privacy Policy Gate: {result.privacy.decision}</strong>
+                  <strong>Privacy Policy Decision: {result.privacy.decision}</strong>
                   {blocked
-                    ? ` — ${result.privacy.reasons.join(", ")}. Delivery denied; no override path exists.`
-                    : " — Request satisfies IAM, destination, encryption, and identifier checks."}
+                    ? ` — ${result.privacy.reasons.join(", ")}. Delivery blocked with no override.`
+                    : " — Request passed role, destination, encryption, and identifier checks."}
                 </span>
               </div>
 
@@ -212,7 +217,7 @@ export default function Simulator({ token }: { token: string | null }) {
                   accent={result.detected_failure_class === "none" ? "ok" : "warn"}
                 />
                 <KpiCard
-                  label="Clinical Priority"
+                  label="Priority Score"
                   value={result.priority.score.toFixed(3)}
                   subtext={`band: ${result.priority.band}`}
                   meta={`rank ${result.priority.rank}`}
@@ -221,13 +226,13 @@ export default function Simulator({ token }: { token: string | null }) {
                 <KpiCard
                   label="Recovery Plan"
                   value={result.recovery.action}
-                  subtext={result.recovery.delivered ? "Delivered" : "Not delivered"}
+                  subtext={result.recovery.delivered ? "Delivered" : "Blocked / Quarantined"}
                   accent={result.recovery.delivered ? "ok" : "err"}
                 />
                 <KpiCard
-                  label="Verification & Escalation"
+                  label="Verification"
                   value={result.verification.status}
-                  subtext={escalated ? "Escalated / Blocked" : "Auto-handled"}
+                  subtext={escalated ? "Escalated" : "Automated"}
                   accent={result.verification.passed && !blocked ? "ok" : "warn"}
                 />
               </div>
@@ -235,8 +240,8 @@ export default function Simulator({ token }: { token: string | null }) {
               {/* Chronological Event Timeline */}
               <section className="panel">
                 <div className="panel-header">
-                  <h3 className="panel-title">Recovery Decision Timeline</h3>
-                  <span className="panel-subtitle mono">{result.steps.length} events</span>
+                  <h3 className="panel-title">Decision Timeline</h3>
+                  <span className="panel-subtitle mono">{result.steps.length} steps</span>
                 </div>
                 <div className="panel-body">
                   <ol className="timeline">
@@ -254,7 +259,14 @@ export default function Simulator({ token }: { token: string | null }) {
                               ) : tone === "warn" ? (
                                 <AlertTriangle size={11} />
                               ) : (
-                                <span style={{ width: 5, height: 5, borderRadius: "50%", background: "currentColor" }} />
+                                <span
+                                  style={{
+                                    width: 5,
+                                    height: 5,
+                                    borderRadius: "50%",
+                                    background: "currentColor",
+                                  }}
+                                />
                               )}
                             </span>
                             {!isLast && <span className="timeline-line" />}
@@ -303,7 +315,7 @@ export default function Simulator({ token }: { token: string | null }) {
 
                 <section className="panel">
                   <div className="panel-header">
-                    <h3 className="panel-title">Simulated Audit Event</h3>
+                    <h3 className="panel-title">Simulated Event Payload</h3>
                     <StatusBadge tone="neutral">Not persisted</StatusBadge>
                   </div>
                   <div className="panel-body">

@@ -3,6 +3,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -47,12 +48,12 @@ function CustomTooltip({
       <div className="chart-tooltip-label">{item.label}</div>
       <div className="chart-tooltip-row">
         <span>{valueLabel}</span>
-        <span className="mono" style={{ color: "#e6edf3" }}>
+        <span className="mono" style={{ color: "#f1f5f9", fontWeight: 500 }}>
           {item.displayValue}
         </span>
       </div>
       {item.note && (
-        <div className="tiny muted" style={{ marginTop: 3 }}>
+        <div className="small muted" style={{ marginTop: 4 }}>
           {item.note}
         </div>
       )}
@@ -74,36 +75,45 @@ export function ComparisonBarChart({
         <BarChart
           data={data}
           layout="vertical"
-          margin={{ top: 6, right: 18, left: 6, bottom: 4 }}
+          margin={{ top: 8, right: 64, left: 4, bottom: 6 }}
         >
-          <CartesianGrid horizontal={false} stroke="#1e2835" strokeDasharray="3 3" />
+          <CartesianGrid horizontal={false} stroke="#233041" strokeDasharray="3 3" />
           <XAxis
             type="number"
             domain={domain ?? [0, "auto"]}
-            tick={{ fill: "#6e7b8b", fontSize: 10.5, fontFamily: "JetBrains Mono, monospace" }}
-            axisLine={{ stroke: "#293545" }}
-            tickLine={{ stroke: "#293545" }}
+            tick={{ fill: "#8b99ab", fontSize: 11.5, fontFamily: "JetBrains Mono, monospace" }}
+            axisLine={{ stroke: "#314054" }}
+            tickLine={{ stroke: "#314054" }}
             unit={unit}
           />
           <YAxis
             type="category"
             dataKey="label"
-            width={118}
-            tick={{ fill: "#9ba8b7", fontSize: 11 }}
-            axisLine={{ stroke: "#293545" }}
+            width={138}
+            tick={{ fill: "#c5d0dc", fontSize: 12 }}
+            axisLine={{ stroke: "#314054" }}
             tickLine={false}
           />
           <Tooltip
-            cursor={{ fill: "rgba(59, 130, 246, 0.06)" }}
+            cursor={{ fill: "rgba(59, 130, 246, 0.08)" }}
             content={<CustomTooltip valueLabel={valueLabel} />}
           />
-          <Bar dataKey="value" radius={[0, 3, 3, 0]} barSize={18}>
+          <Bar dataKey="value" radius={[0, 3, 3, 0]} barSize={20}>
             {data.map((entry) => (
               <Cell
                 key={entry.key}
                 fill={entry.isProposed ? proposedColor : baselineColor}
               />
             ))}
+            <LabelList
+              dataKey="displayValue"
+              position="right"
+              style={{
+                fill: "#d7e0ea",
+                fontSize: 11.5,
+                fontFamily: "JetBrains Mono, monospace",
+              }}
+            />
           </Bar>
         </BarChart>
       </ResponsiveContainer>

@@ -96,9 +96,11 @@ export interface SimulateResult {
 
 export interface AuditEntry {
   timestamp_utc: string;
+  run_id?: string;
   actor: string;
   action_type: string;
   command_or_function: string;
+  row_counts_before_after?: string;
   status: string;
   notes: string;
 }

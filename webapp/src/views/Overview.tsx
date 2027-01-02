@@ -1,7 +1,7 @@
 import {
   AlertTriangle,
   Clock,
-  FlaskConical,
+  Info,
   RefreshCw,
   ShieldCheck,
   Target,
@@ -48,69 +48,66 @@ export default function Overview({
     return (
       <StatePanel
         kind="loading"
-        title="Loading evaluation overview…"
-        description="Fetching baseline metrics and 4-configuration replay results."
+        title="Loading operations overview…"
+        description="Fetching Synthea Dataset baseline metrics and replay comparisons."
       />
     );
   }
 
-  const p0Rate = replay.headline.p0_deadline_success_proposed;
-  const p0RateFifo = replay.headline.p0_deadline_success_fifo;
-  const p0Mttr = replay.headline.p0_mttr_minutes_proposed;
-  const p0MttrGen = replay.headline.p0_mttr_minutes_generic;
+  const critSla = replay.headline.p0_deadline_success_proposed;
+  const critSlaFifo = replay.headline.p0_deadline_success_fifo;
+  const critRecovery = replay.headline.p0_mttr_minutes_proposed;
+  const critRecoveryGeneric = replay.headline.p0_mttr_minutes_generic;
   const privViolProposed = replay.headline.privacy_violations_proposed ?? metrics.privacy_violations;
   const privViolFifo = replay.headline.privacy_violations_fifo;
 
-  const deadlineChartData: ComparisonDatum[] = replay.configs.map((cfg) => {
+  const slaChartData: ComparisonDatum[] = replay.configs.map((cfg) => {
     const pct = cfg.p0_deadline_success_rate != null ? Number((cfg.p0_deadline_success_rate * 100).toFixed(1)) : 0;
     return {
       key: cfg.configuration,
       label: cfg.display_name,
       value: pct,
-      displayValue: cfg.p0_deadline_success_rate != null ? `${pct.toFixed(1)}%` : "n/a",
+      displayValue: cfg.p0_deadline_success_rate != null ? `${pct.toFixed(1)}%` : "N/A",
       isProposed: cfg.configuration === "proposed_framework",
       note:
         cfg.configuration === "clinical_priority_only"
-          ? "Higher raw SLA rate, but 0% recovery and 15 privacy violations"
+          ? "No recovery and 15 privacy violations"
           : undefined,
     };
   });
 
-  const mttrChartData: ComparisonDatum[] = replay.configs.map((cfg) => ({
+  const recoveryChartData: ComparisonDatum[] = replay.configs.map((cfg) => ({
     key: cfg.configuration,
     label: cfg.display_name,
     value: cfg.p0_mttr_minutes != null ? Number(cfg.p0_mttr_minutes.toFixed(2)) : 0,
     displayValue:
-      cfg.p0_mttr_minutes != null ? `${cfg.p0_mttr_minutes.toFixed(2)} sim min` : "n/a (no recovery)",
+      cfg.p0_mttr_minutes != null ? `${cfg.p0_mttr_minutes.toFixed(2)} min` : "N/A",
     isProposed: cfg.configuration === "proposed_framework",
-    note: cfg.p0_mttr_minutes == null ? "Configuration does not perform failure recovery" : undefined,
+    note: cfg.p0_mttr_minutes == null ? "Recovery not performed by this configuration" : "Simulated minutes",
   }));
 
   const privacyChartData: ComparisonDatum[] = replay.configs.map((cfg) => ({
     key: cfg.configuration,
     label: cfg.display_name,
     value: cfg.privacy_violations,
-    displayValue: `${cfg.privacy_violations} violations`,
+    displayValue: `${cfg.privacy_violations}`,
     isProposed: cfg.configuration === "proposed_framework",
-    note: `${cfg.privacy_blocked} blocked by privacy gate`,
+    note: `${cfg.privacy_blocked} blocked by policy gate`,
   }));
 
   return (
     <div className="page-stack">
       <div className="page-bar">
         <div className="page-bar-title">
-          <h2>Overview &amp; Evaluation</h2>
-          <StatusBadge tone="info" dot>
-            Simulated Research Results
-          </StatusBadge>
-          {fallback && <StatusBadge tone="warn">Offline Fallback</StatusBadge>}
+          <h2>Overview</h2>
+          {fallback && <StatusBadge tone="warn">Offline Baseline</StatusBadge>}
         </div>
         <div className="page-bar-actions">
           <span className="tiny mono subtle">
-            src: {metrics.source ?? "api"} / {replay.source}
+            Synthea Dataset · Simulated replay
           </span>
           <button type="button" className="btn btn-secondary btn-sm" onClick={load}>
-            <RefreshCw size={12} aria-hidden="true" />
+            <RefreshCw size={13} aria-hidden="true" />
             Refresh
           </button>
         </div>
@@ -118,37 +115,37 @@ export default function Overview({
 
       {fallback ? (
         <div className="notice notice-warn">
-          <AlertTriangle size={14} aria-hidden="true" />
+          <AlertTriangle size={15} aria-hidden="true" />
           <span>{notice}</span>
         </div>
       ) : (
         <div className="notice notice-info">
-          <FlaskConical size={14} aria-hidden="true" />
+          <Info size={15} aria-hidden="true" />
           <span>
-            Historical simulated experiment data (Synthea seed <span className="mono">42</span>,{" "}
-            <span className="mono">3,000</span>-message backlog,{" "}
-            <span className="mono">5</span> trials). Not real-time AWS production telemetry.
+            Metrics below reflect simulated benchmark replays on the <strong>Synthea Dataset</strong>{" "}
+            (3,000-message queue, 5 trials). Synthea generates synthetic patient records; no real
+            patient data is used.
           </span>
         </div>
       )}
 
-      {/* Compact KPI Row */}
+      {/* Primary KPI Row */}
       <div className="kpi-grid">
         <KpiCard
-          label="P0 Deadline Success"
-          value={p0Rate != null ? `${(p0Rate * 100).toFixed(1)}%` : "n/a"}
-          subtext={p0RateFifo != null ? `vs ${(p0RateFifo * 100).toFixed(1)}% FIFO` : undefined}
-          meta="Proposed"
+          label="Critical Record Delivery SLA"
+          value={critSla != null ? `${(critSla * 100).toFixed(1)}%` : "N/A"}
+          subtext={critSlaFifo != null ? `vs ${(critSlaFifo * 100).toFixed(1)}% FIFO` : undefined}
+          meta="P0 · Proposed"
           accent="teal"
-          icon={<Target size={14} />}
+          icon={<Target size={15} />}
         />
         <KpiCard
-          label="P0 Mean MTTR"
-          value={p0Mttr != null ? `${p0Mttr.toFixed(2)}m` : "n/a"}
-          subtext={p0MttrGen != null ? `vs ${p0MttrGen.toFixed(1)}m Generic` : undefined}
-          meta="sim min"
+          label="Critical Record Recovery Time"
+          value={critRecovery != null ? `${critRecovery.toFixed(2)}m` : "N/A"}
+          subtext={critRecoveryGeneric != null ? `vs ${critRecoveryGeneric.toFixed(1)}m Generic` : undefined}
+          meta="P0 · sim min"
           accent="blue"
-          icon={<Timer size={14} />}
+          icon={<Timer size={15} />}
         />
         <KpiCard
           label="Privacy Violations"
@@ -156,7 +153,7 @@ export default function Overview({
           subtext={privViolFifo != null ? `vs ${privViolFifo} FIFO` : undefined}
           meta={`${metrics.privacy_blocked} blocked`}
           accent={privViolProposed === 0 ? "ok" : "err"}
-          icon={<ShieldCheck size={14} />}
+          icon={<ShieldCheck size={15} />}
         />
         <KpiCard
           label="Failure Detection"
@@ -164,15 +161,15 @@ export default function Overview({
           subtext={`${metrics.detection_classes} failure classes`}
           meta={`${((metrics.detection_detected / Math.max(1, metrics.detection_total)) * 100).toFixed(0)}%`}
           accent="ok"
-          icon={<AlertTriangle size={14} />}
+          icon={<AlertTriangle size={15} />}
         />
         <KpiCard
           label="Stale Records Detected"
           value={`${metrics.stale_rows_detected}/${metrics.stale_rows_total}`}
-          subtext="ingestion_lag_hours > 24h"
-          meta="Telemetry"
+          subtext="Lag exceeding 24h"
+          meta="Detected"
           accent="warn"
-          icon={<Clock size={14} />}
+          icon={<Clock size={15} />}
         />
       </div>
 
@@ -180,48 +177,41 @@ export default function Overview({
       <div className="charts-grid-3">
         <section className="panel">
           <div className="panel-header">
-            <h3 className="panel-title">P0 Deadline Success Rate</h3>
-            <span className="panel-subtitle mono">unit: % (higher is better)</span>
+            <h3 className="panel-title">Critical Record Delivery SLA (P0)</h3>
+            <span className="panel-subtitle mono">% · higher is better</span>
           </div>
           <div className="panel-body">
             <ComparisonBarChart
-              data={deadlineChartData}
+              data={slaChartData}
               unit="%"
               domain={[0, 100]}
               baselineColor="#3b82f6"
               proposedColor="#2dd4bf"
-              valueLabel="P0 SLA Success"
+              valueLabel="Delivery SLA"
             />
-            <div className="tiny subtle" style={{ marginTop: 4 }}>
-              Legend: <span style={{ color: "#2dd4bf" }}>■</span> Proposed Framework ·{" "}
-              <span style={{ color: "#3b82f6" }}>■</span> Baselines (Clinical-Priority-Only leads slightly without privacy/recovery)
-            </div>
           </div>
         </section>
 
         <section className="panel">
           <div className="panel-header">
-            <h3 className="panel-title">P0 Mean Recovery Time (MTTR)</h3>
-            <span className="panel-subtitle mono">unit: sim min (lower is better)</span>
+            <h3 className="panel-title">Critical Record Recovery Time (P0)</h3>
+            <span className="panel-subtitle mono">sim min · lower is better</span>
           </div>
           <div className="panel-body">
             <ComparisonBarChart
-              data={mttrChartData}
+              data={recoveryChartData}
               unit="m"
               baselineColor="#f59e0b"
               proposedColor="#2dd4bf"
-              valueLabel="P0 Mean MTTR"
+              valueLabel="Recovery Time"
             />
-            <div className="tiny subtle" style={{ marginTop: 4 }}>
-              FIFO &amp; Clinical-Priority-Only perform no recovery (<span className="mono">n/a</span>).
-            </div>
           </div>
         </section>
 
         <section className="panel">
           <div className="panel-header">
             <h3 className="panel-title">Privacy Violations</h3>
-            <span className="panel-subtitle mono">unit: count (lower is better)</span>
+            <span className="panel-subtitle mono">count · lower is better</span>
           </div>
           <div className="panel-body">
             <ComparisonBarChart
@@ -232,30 +222,27 @@ export default function Overview({
               proposedColor="#22c55e"
               valueLabel="Violations"
             />
-            <div className="tiny subtle" style={{ marginTop: 4 }}>
-              Only Proposed Framework enforces the fail-closed privacy gate (<span className="mono">0</span> violations).
-            </div>
           </div>
         </section>
       </div>
 
-      {/* Detailed 4-configuration evaluation table */}
+      {/* Four-Configuration Evaluation Table */}
       <section className="panel">
         <div className="panel-header">
-          <h3 className="panel-title">Four-Configuration Replay Evaluation</h3>
-          <span className="panel-subtitle mono">3,000-message backlog · 132 failure msgs · 5 trials</span>
+          <h3 className="panel-title">Recovery Strategy Comparison</h3>
+          <span className="panel-subtitle mono">4 configurations · 3,000-message queue · 132 failure events</span>
         </div>
         <div className="table-wrap">
           <table className="ops-table">
             <thead>
               <tr>
-                <th>Configuration</th>
-                <th className="num">P0 Mean Queue Pos</th>
-                <th className="num">P0 in First 100</th>
-                <th className="num">P0 Deadline Success</th>
-                <th className="num">P0 Mean MTTR (min)</th>
+                <th>Strategy</th>
+                <th className="num">Critical Mean Queue Pos (P0)</th>
+                <th className="num">Critical in First 100</th>
+                <th className="num">Delivery SLA (%)</th>
+                <th className="num">Recovery Time (sim min)</th>
                 <th className="num">Privacy Violations</th>
-                <th className="num">Privacy Blocked</th>
+                <th className="num">Blocked by Policy</th>
               </tr>
             </thead>
             <tbody>
@@ -271,15 +258,15 @@ export default function Overview({
                         {isProposed && <StatusBadge tone="teal">Proposed</StatusBadge>}
                       </div>
                     </td>
-                    <td className="num">{cfg.p0_mean_position?.toFixed(3) ?? "—"}</td>
+                    <td className="num">{cfg.p0_mean_position?.toFixed(3) ?? "N/A"}</td>
                     <td className="num">{cfg.p0_in_first_100}</td>
                     <td className="num">
                       {cfg.p0_deadline_success_rate != null
                         ? `${(cfg.p0_deadline_success_rate * 100).toFixed(1)}%`
-                        : "—"}
+                        : "N/A"}
                     </td>
                     <td className="num">
-                      {cfg.p0_mttr_minutes != null ? cfg.p0_mttr_minutes.toFixed(3) : "n/a"}
+                      {cfg.p0_mttr_minutes != null ? cfg.p0_mttr_minutes.toFixed(3) : "N/A"}
                     </td>
                     <td className="num">
                       {cfg.privacy_violations === 0 ? (
@@ -301,16 +288,16 @@ export default function Overview({
         </div>
       </section>
 
-      {/* Dataset & Model Summary */}
+      {/* Dedicated Model & Dataset Information Section */}
       <section className="panel">
         <div className="panel-header">
-          <h3 className="panel-title">Dataset &amp; Model Evaluation Summary</h3>
-          <span className="panel-subtitle mono">urgency-model-v2.0.0 · ablation_c_masked_aware</span>
+          <h3 className="panel-title">Model &amp; Dataset Information</h3>
+          <span className="panel-subtitle mono">Synthea Dataset · Metadata &amp; Limitations</span>
         </div>
         <div className="panel-body">
           <div className="spec-grid">
             <div className="spec-box">
-              <div className="spec-box-title">Synthea Dataset (Seed 42)</div>
+              <div className="spec-box-title">Synthea Dataset</div>
               <div className="kv-list">
                 <div className="kv-row">
                   <span className="kv-key">Patients</span>
@@ -321,27 +308,35 @@ export default function Overview({
                   <span className="kv-val">{metrics.encounters.toLocaleString()}</span>
                 </div>
                 <div className="kv-row">
-                  <span className="kv-key">Corrupted test rows</span>
+                  <span className="kv-key">Corrupted test records</span>
                   <span className="kv-val">{metrics.corrupted_rows.toLocaleString()}</span>
                 </div>
                 <div className="kv-row">
-                  <span className="kv-key">Verification checks</span>
+                  <span className="kv-key">Validation checks</span>
                   <span className="kv-val">
                     {metrics.dataset_checks_passed}/{metrics.dataset_checks_total} passed
                   </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-key">Priority tiers</span>
+                  <span className="kv-val">Critical (P0), Urgent (P1), Routine (P2)</span>
                 </div>
               </div>
             </div>
 
             <div className="spec-box">
-              <div className="spec-box-title">Selected Model Card</div>
+              <div className="spec-box-title">Urgency Model</div>
               <div className="kv-list">
+                <div className="kv-row">
+                  <span className="kv-key">Version</span>
+                  <span className="kv-val">urgency-model-v2.0.0</span>
+                </div>
                 <div className="kv-row">
                   <span className="kv-key">Algorithm</span>
                   <span className="kv-val">decision_tree (precision-weighted)</span>
                 </div>
                 <div className="kv-row">
-                  <span className="kv-key">Feature set</span>
+                  <span className="kv-key">Feature ablation</span>
                   <span className="kv-val">ablation_c_masked_aware</span>
                 </div>
                 <div className="kv-row">
@@ -349,30 +344,36 @@ export default function Overview({
                   <span className="kv-val">isotonic (ECE 0.0175 full)</span>
                 </div>
                 <div className="kv-row">
-                  <span className="kv-key">Corrupted P0 P / R / F1</span>
+                  <span className="kv-key">Corrupted Critical P / R / F1</span>
                   <span className="kv-val">1.000 / 0.607 / 0.755</span>
                 </div>
               </div>
             </div>
 
             <div className="spec-box">
-              <div className="spec-box-title">Known Limits &amp; Scope</div>
+              <div className="spec-box-title">Readiness &amp; Limitations</div>
               <div className="kv-list">
-                <div className="kv-row">
-                  <span className="kv-key">Data classification</span>
-                  <span className="kv-val">Synthetic only (no PHI)</span>
-                </div>
-                <div className="kv-row">
-                  <span className="kv-key">Pytest baseline</span>
-                  <span className="kv-val">{metrics.pytest_baseline} tests (CI-only)</span>
-                </div>
-                <div className="kv-row">
-                  <span className="kv-key">Masked-class trade-off</span>
-                  <span className="kv-val">Recall-first alt: 0.836 R / 0.141 P</span>
-                </div>
                 <div className="kv-row">
                   <span className="kv-key">Maturity</span>
                   <span className="kv-val">TRL 2 → TRL 4 (RRL 3–4)</span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-key">Latency basis</span>
+                  <span className="kv-val">Simulated minutes (not live AWS)</span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-key">Masked-class trade-off</span>
+                  <span className="kv-val">Alt two-stage: 0.836 R / 0.141 P</span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-key">Automated tests</span>
+                  <span className="kv-val">{metrics.pytest_baseline} baseline (CI)</span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-key">Seed / API source</span>
+                  <span className="kv-val">
+                    seed 42 · {metrics.source ?? "api"}
+                  </span>
                 </div>
               </div>
             </div>

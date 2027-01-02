@@ -89,7 +89,7 @@ export default function PipelineMonitor({
         <div className="page-bar-title">
           <h2>Pipeline Monitor</h2>
           <StatusBadge tone={isLiveAws ? "ok" : "warn"} dot>
-            {isLiveAws ? "Live AWS (Read-Only)" : "Local In-Memory"}
+            {isLiveAws ? "Live AWS Telemetry" : "Local Demo"}
           </StatusBadge>
         </div>
         <div className="page-bar-actions">
@@ -110,7 +110,7 @@ export default function PipelineMonitor({
             </button>
           </div>
           <button type="button" className="btn btn-secondary btn-sm" onClick={load}>
-            <RefreshCw size={12} aria-hidden="true" />
+            <RefreshCw size={13} aria-hidden="true" />
             Refresh
           </button>
         </div>
@@ -119,7 +119,7 @@ export default function PipelineMonitor({
       {loading && (
         <StatePanel
           kind="loading"
-          title="Loading Lane A pipeline status…"
+          title="Loading pipeline status…"
           description={`Querying /api/pipelines/status?mode=${mode}`}
         />
       )}
@@ -138,9 +138,9 @@ export default function PipelineMonitor({
         <>
           <div className={`notice ${data.fallback ? "notice-warn" : "notice-info"}`}>
             {data.fallback ? (
-              <AlertTriangle size={14} aria-hidden="true" />
+              <AlertTriangle size={15} aria-hidden="true" />
             ) : (
-              <Info size={14} aria-hidden="true" />
+              <Info size={15} aria-hidden="true" />
             )}
             <span>{data.banner}</span>
           </div>
@@ -149,11 +149,11 @@ export default function PipelineMonitor({
           <section className="panel">
             <div className="panel-header">
               <h3 className="panel-title">
-                <GitBranch size={14} aria-hidden="true" />
-                Lane A Execution Flow
+                <GitBranch size={15} aria-hidden="true" />
+                AWS Pipeline Execution
               </h3>
               <span className="panel-subtitle mono">
-                {flowLabel ? `selected: ${flowLabel}` : "No execution selected"} · mode: {data.mode}
+                {flowLabel ? `selected: ${flowLabel}` : "No execution selected"}
               </span>
             </div>
             <div className="panel-body">
@@ -173,8 +173,8 @@ export default function PipelineMonitor({
             <section className="panel">
               <div className="panel-header">
                 <h3 className="panel-title">
-                  <Database size={14} aria-hidden="true" />
-                  Recent DynamoDB Executions (Read-Only)
+                  <Database size={15} aria-hidden="true" />
+                  DynamoDB Executions
                 </h3>
                 <span className="panel-subtitle mono">
                   region: {data.region ?? "unknown"} · {(data.recent_executions ?? []).length} rows
@@ -187,7 +187,7 @@ export default function PipelineMonitor({
                       <tr>
                         <th>Execution ID</th>
                         <th>Status</th>
-                        <th>Stage</th>
+                        <th>Failed Stage</th>
                         <th>Failure Category</th>
                         <th className="num">Records</th>
                         <th>Updated (UTC)</th>
@@ -226,8 +226,8 @@ export default function PipelineMonitor({
                 <div className="panel-body">
                   <StatePanel
                     kind="empty"
-                    title="No DynamoDB executions returned"
-                    description="The live AWS query succeeded but returned zero execution rows."
+                    title="No execution records returned"
+                    description="The read-only DynamoDB query returned zero rows."
                   />
                 </div>
               )}
@@ -236,8 +236,8 @@ export default function PipelineMonitor({
             <section className="panel">
               <div className="panel-header">
                 <h3 className="panel-title">
-                  <Database size={14} aria-hidden="true" />
-                  Core Lane A Scenarios (In-Memory Adapters)
+                  <Database size={15} aria-hidden="true" />
+                  Pipeline Execution Scenarios
                 </h3>
                 <span className="panel-subtitle mono">
                   {data.scenarios.length} scenarios · click a row to inspect stage flow
@@ -252,7 +252,7 @@ export default function PipelineMonitor({
                       <th>Status</th>
                       <th>Stage</th>
                       <th>Failure Category</th>
-                      <th>Outcome</th>
+                      <th>Recovery Outcome</th>
                       <th className="num">Total</th>
                       <th className="num">Valid</th>
                       <th className="num">Invalid</th>
@@ -291,9 +291,7 @@ export default function PipelineMonitor({
                 <div className="panel-body">
                   <div className="detail-drawer">
                     <div className="page-bar">
-                      <span className="panel-title mono">
-                        Execution Detail: {selectedScenario.name}
-                      </span>
+                      <span className="panel-title mono">{selectedScenario.name}</span>
                       <StatusBadge tone={toneForPipelineStatus(selectedScenario.status)} dot>
                         {selectedScenario.status}
                       </StatusBadge>
@@ -303,7 +301,7 @@ export default function PipelineMonitor({
                     </p>
                     <div className="detail-grid">
                       <div className="spec-box">
-                        <div className="spec-box-title">Stage &amp; Outcome</div>
+                        <div className="spec-box-title">Execution State</div>
                         <div className="kv-list">
                           <div className="kv-row">
                             <span className="kv-key">Stage</span>
@@ -311,7 +309,9 @@ export default function PipelineMonitor({
                           </div>
                           <div className="kv-row">
                             <span className="kv-key">Quarantined</span>
-                            <span className="kv-val">{selectedScenario.quarantined ? "yes" : "no"}</span>
+                            <span className="kv-val">
+                              {selectedScenario.quarantined ? "Yes" : "No"}
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -338,11 +338,11 @@ export default function PipelineMonitor({
             <section className="panel">
               <div className="panel-header">
                 <h3 className="panel-title">
-                  <HardDrive size={14} aria-hidden="true" />
-                  S3 Prefix Summary
+                  <HardDrive size={15} aria-hidden="true" />
+                  S3 Storage Prefixes
                 </h3>
                 <span className="panel-subtitle mono">
-                  {isLiveAws ? "read-only bucket counts" : "aggregated across scenarios"}
+                  {isLiveAws ? "live bucket counts" : "local scenario totals"}
                 </span>
               </div>
               <div className="panel-body">
@@ -364,11 +364,11 @@ export default function PipelineMonitor({
             <section className="panel">
               <div className="panel-header">
                 <h3 className="panel-title">
-                  <ListFilter size={14} aria-hidden="true" />
-                  Replay Queue Sample
+                  <ListFilter size={15} aria-hidden="true" />
+                  Queue Backlog Sample
                 </h3>
                 <span className="panel-subtitle mono">
-                  {(data.replay_queue_sample ?? []).length} messages shown
+                  {(data.replay_queue_sample ?? []).length} messages
                 </span>
               </div>
               {(data.replay_queue_sample ?? []).length ? (
@@ -377,9 +377,9 @@ export default function PipelineMonitor({
                     <thead>
                       <tr>
                         <th>Message ID</th>
-                        <th className="num">FIFO</th>
+                        <th className="num">Seq</th>
                         <th>Sensitivity</th>
-                        <th>Class</th>
+                        <th>Encounter Class</th>
                         <th className="num">Lag (h)</th>
                       </tr>
                     </thead>
@@ -406,7 +406,7 @@ export default function PipelineMonitor({
                                 {row.ingestion_lag_hours}
                               </span>
                             ) : (
-                              "—"
+                              "N/A"
                             )}
                           </td>
                         </tr>
@@ -416,7 +416,7 @@ export default function PipelineMonitor({
                 </div>
               ) : (
                 <div className="panel-body">
-                  <StatePanel kind="empty" title="No replay queue sample available" />
+                  <StatePanel kind="empty" title="No queue sample available" />
                 </div>
               )}
             </section>
