@@ -1,6 +1,12 @@
 import { API_BASE_URL } from "./config";
 import { FALLBACK_METRICS, FALLBACK_REPLAY } from "./fallback";
-import type { AuditResponse, MetricsSummary, PipelinesResponse, ReplayResponse, SimulateResult } from "./types";
+import type {
+  AuditResponse,
+  MetricsSummary,
+  PipelinesResponse,
+  ReplayResponse,
+  SimulateResult,
+} from "./types";
 
 export class ApiError extends Error {
   status: number;
@@ -8,6 +14,13 @@ export class ApiError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+export interface HealthResponse {
+  status: string;
+  mode?: string;
+  baseline?: string;
+  scope?: string;
 }
 
 async function request<T>(
@@ -31,6 +44,10 @@ async function request<T>(
   return (await resp.json()) as T;
 }
 
+export function getHealth(): Promise<HealthResponse> {
+  return request<HealthResponse>("/health");
+}
+
 export function getMetricsSummary(token?: string | null): Promise<MetricsSummary> {
   return request<MetricsSummary>("/api/metrics/summary", {}, token);
 }
@@ -39,11 +56,21 @@ export function getReplayComparison(token?: string | null): Promise<ReplayRespon
   return request<ReplayResponse>("/api/evaluation/replay", {}, token);
 }
 
-export function getPipelinesStatus(mode: "local" | "aws", token?: string | null): Promise<PipelinesResponse> {
-  return request<PipelinesResponse>(`/api/pipelines/status?mode=${encodeURIComponent(mode)}`, {}, token);
+export function getPipelinesStatus(
+  mode: "local" | "aws",
+  token?: string | null,
+): Promise<PipelinesResponse> {
+  return request<PipelinesResponse>(
+    `/api/pipelines/status?mode=${encodeURIComponent(mode)}`,
+    {},
+    token,
+  );
 }
 
-export function simulateRecovery(payload: Record<string, unknown>, token?: string | null): Promise<SimulateResult> {
+export function simulateRecovery(
+  payload: Record<string, unknown>,
+  token?: string | null,
+): Promise<SimulateResult> {
   return request<SimulateResult>(
     "/api/recovery/simulate",
     { method: "POST", body: JSON.stringify(payload) },
@@ -64,14 +91,17 @@ export async function getOverviewWithFallback(token?: string | null): Promise<{
   notice: string;
 }> {
   try {
-    const [metrics, replay] = await Promise.all([getMetricsSummary(token), getReplayComparison(token)]);
+    const [metrics, replay] = await Promise.all([
+      getMetricsSummary(token),
+      getReplayComparison(token),
+    ]);
     return { metrics, replay, fallback: false, notice: "" };
   } catch (err) {
     return {
       metrics: FALLBACK_METRICS,
       replay: FALLBACK_REPLAY,
       fallback: true,
-      notice: `API not reachable (${err instanceof Error ? err.message : "error"}). Showing locked baseline numbers.`,
+      notice: `API not reachable (${err instanceof Error ? err.message : "error"}). Showing locked offline baseline numbers.`,
     };
   }
 }
