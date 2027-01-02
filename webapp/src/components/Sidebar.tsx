@@ -125,12 +125,6 @@ export function Sidebar({
         </nav>
 
         <div className="sidebar-footer">
-          {!collapsed && (
-            <div className="scope-note">
-              <div className="scope-note-title">Data Source</div>
-              <div className="scope-note-body">Synthea Dataset · No real patient records.</div>
-            </div>
-          )}
           <button
             type="button"
             className="collapse-btn desktop-only"

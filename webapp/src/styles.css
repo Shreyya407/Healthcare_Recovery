@@ -253,28 +253,6 @@ select {
   gap: 8px;
 }
 
-.scope-note {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  padding: 8px 10px;
-}
-
-.scope-note-title {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-secondary);
-  margin-bottom: 2px;
-}
-
-.scope-note-body {
-  font-size: 10.5px;
-  line-height: 1.4;
-  color: var(--text-muted);
-}
-
 .collapse-btn {
   display: flex;
   align-items: center;
