@@ -1,25 +1,47 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { Activity, AlertTriangle, Lock } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { getHealth } from "./api";
 import { currentSession, signInWithCognito, signOutCognito } from "./auth";
+import { NAV_ITEMS, Sidebar, type NavKey } from "./components/Sidebar";
+import { TopHeader, type ApiConnectionState } from "./components/TopHeader";
 import { API_BASE_URL, AUTH_MODE, COGNITO_READY, SCOPE_LINE } from "./config";
 import Audit from "./views/Audit";
 import Overview from "./views/Overview";
 import PipelineMonitor from "./views/PipelineMonitor";
 import Simulator from "./views/Simulator";
 
-type TabKey = "overview" | "pipeline" | "simulator" | "audit";
-
-const TABS: { key: TabKey; label: string }[] = [
-  { key: "overview", label: "Overview & Evaluation" },
-  { key: "pipeline", label: "Lane A Monitor" },
-  { key: "simulator", label: "Failure & Privacy Simulator" },
-  { key: "audit", label: "Audit & Hygiene" },
-];
+function formatUtcTime(date: Date = new Date()): string {
+  return date.toISOString().slice(11, 19) + " UTC";
+}
 
 export default function App() {
   const [checking, setChecking] = useState(true);
   const [user, setUser] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
-  const [tab, setTab] = useState<TabKey>("overview");
+  const [activeNav, setActiveNav] = useState<NavKey>("overview");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [connectionState, setConnectionState] = useState<ApiConnectionState>("checking");
+  const [backendMode, setBackendMode] = useState<string | null>(null);
+  const [lastRefreshUtc, setLastRefreshUtc] = useState<string | null>(null);
+
+  const checkHealth = useCallback(() => {
+    setConnectionState("checking");
+    getHealth()
+      .then((res) => {
+        setConnectionState("connected");
+        setBackendMode(res.mode ?? null);
+        setLastRefreshUtc(formatUtcTime());
+      })
+      .catch(() => {
+        setConnectionState("offline");
+        setBackendMode(null);
+      });
+  }, []);
+
+  const markRefreshed = useCallback(() => {
+    setLastRefreshUtc(formatUtcTime());
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -42,6 +64,11 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!user) return;
+    checkHealth();
+  }, [user, checkHealth]);
+
   async function onSignOut() {
     try {
       await signOutCognito();
@@ -53,73 +80,106 @@ export default function App() {
   }
 
   if (checking) {
-    return <div className="centered">Checking session...</div>;
+    return (
+      <div className="auth-screen">
+        <div className="auth-card">
+          <div className="auth-brand">
+            <div className="brand-mark">
+              <Activity size={16} />
+            </div>
+            <div>
+              <h1>Healthcare Recovery</h1>
+              <p className="tiny mono">Validating operator session…</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (!user) {
     if (AUTH_MODE === "cognito" && !COGNITO_READY) {
       return (
-        <div className="centered">
-          <div className="card auth-card">
-            <h1>Operator sign-in is not configured</h1>
+        <div className="auth-screen">
+          <div className="auth-card">
+            <div className="auth-brand">
+              <div className="brand-mark">
+                <AlertTriangle size={16} />
+              </div>
+              <div>
+                <h1>Operator sign-in not configured</h1>
+                <p className="tiny mono">Cloud Operations Console</p>
+              </div>
+            </div>
             <p>
               Set <code>VITE_COGNITO_USER_POOL_ID</code>, <code>VITE_COGNITO_CLIENT_ID</code> and{" "}
               <code>VITE_COGNITO_REGION</code>. For an offline demo, set{" "}
               <code>VITE_AUTH_MODE=local_demo</code>.
             </p>
-            <p className="muted">{SCOPE_LINE}</p>
+            <p className="tiny subtle">{SCOPE_LINE}</p>
           </div>
         </div>
       );
     }
-    return <SignInForm onSignedIn={(name, nextToken) => { setUser(name); setToken(nextToken); }} />;
+    return (
+      <SignInForm
+        onSignedIn={(name, nextToken) => {
+          setUser(name);
+          setToken(nextToken);
+        }}
+      />
+    );
   }
 
+  const pageTitle = NAV_ITEMS.find((i) => i.key === activeNav)?.label ?? "Overview";
+
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div>
-          <h1>Clinical-Impact-Aware Recovery - Operator Console</h1>
-          <p className="muted small">{SCOPE_LINE}</p>
-        </div>
-        <div className="user-box">
-          <div>
-            <span className="muted small">Signed in as</span>
-            <strong>{user}</strong>
-          </div>
-          {AUTH_MODE === "local_demo" ? (
-            <span className="badge">Local Demo Bypass</span>
-          ) : (
-            <button onClick={onSignOut}>Sign out</button>
+    <div className="ops-shell">
+      <Sidebar
+        active={activeNav}
+        onSelect={setActiveNav}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
+      />
+
+      <div className="ops-main-col">
+        <TopHeader
+          pageTitle={pageTitle}
+          connectionState={connectionState}
+          backendMode={backendMode}
+          lastRefreshUtc={lastRefreshUtc}
+          user={user}
+          onOpenMobileNav={() => setMobileNavOpen(true)}
+          onCheckConnection={checkHealth}
+          onSignOut={onSignOut}
+        />
+
+        <main className="ops-content">
+          {AUTH_MODE === "local_demo" && (
+            <div className="notice notice-warn" style={{ marginBottom: 12 }}>
+              <AlertTriangle size={14} aria-hidden="true" />
+              <span>
+                <strong>Local Demo Mode:</strong> Cognito sign-in is bypassed for offline lab
+                demonstration. API endpoint:{" "}
+                <span className="mono">{API_BASE_URL}</span>.
+              </span>
+            </div>
           )}
-        </div>
-      </header>
 
-      {AUTH_MODE === "local_demo" && (
-        <div className="banner info">
-          Local Demo mode is active. Cognito sign-in is bypassed for this offline session. API base
-          URL: {API_BASE_URL}
-        </div>
-      )}
-
-      <nav className="tabs">
-        {TABS.map((item) => (
-          <button
-            key={item.key}
-            className={tab === item.key ? "active" : ""}
-            onClick={() => setTab(item.key)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
-
-      <main>
-        {tab === "overview" && <Overview token={token} />}
-        {tab === "pipeline" && <PipelineMonitor token={token} />}
-        {tab === "simulator" && <Simulator token={token} />}
-        {tab === "audit" && <Audit token={token} />}
-      </main>
+          {activeNav === "overview" && (
+            <Overview token={token} onDataLoaded={markRefreshed} />
+          )}
+          {activeNav === "pipeline" && (
+            <PipelineMonitor token={token} onDataLoaded={markRefreshed} />
+          )}
+          {activeNav === "simulator" && <Simulator token={token} />}
+          {activeNav === "audit" && (
+            <Audit token={token} onDataLoaded={markRefreshed} />
+          )}
+        </main>
+      </div>
     </div>
   );
 }
@@ -160,17 +220,32 @@ function SignInForm({
   }
 
   return (
-    <div className="centered">
-      <form className="card auth-card" onSubmit={onSubmit}>
-        <h1>Operator sign-in</h1>
-        <p className="muted small">{SCOPE_LINE}</p>
-        <label>
+    <div className="auth-screen">
+      <form className="auth-card" onSubmit={onSubmit}>
+        <div className="auth-brand">
+          <div className="brand-mark">
+            <Lock size={16} />
+          </div>
+          <div>
+            <h1>Healthcare Recovery</h1>
+            <p className="tiny mono">Cognito Operator Sign-In</p>
+          </div>
+        </div>
+        <p className="tiny subtle">{SCOPE_LINE}</p>
+        <label className="field-label">
           Username
-          <input value={username} onChange={(e) => setUsername(e.target.value)} required autoComplete="username" />
+          <input
+            className="input"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            required
+            autoComplete="username"
+          />
         </label>
-        <label>
+        <label className="field-label">
           Password
           <input
+            className="input"
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -178,9 +253,9 @@ function SignInForm({
             autoComplete="current-password"
           />
         </label>
-        {error && <div className="banner error">{error}</div>}
-        <button type="submit" disabled={loading}>
-          {loading ? "Signing in..." : "Sign in"}
+        {error && <div className="notice notice-err">{error}</div>}
+        <button className="btn btn-primary" type="submit" disabled={loading}>
+          {loading ? "Signing in…" : "Sign in"}
         </button>
       </form>
     </div>
