@@ -1,0 +1,719 @@
+{
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "n_seeds": 3,
+  "configs": {
+    "fifo_baseline": {
+      "metrics": {
+        "mttr_minutes_mean_overall": {
+          "n": 0,
+          "mean": null,
+          "std": null,
+          "ci95_half_width": null,
+          "min": null,
+          "max": null
+        },
+        "mttr_minutes_p99_overall": {
+          "n": 0,
+          "mean": null,
+          "std": null,
+          "ci95_half_width": null,
+          "min": null,
+          "max": null
+        },
+        "mttr_minutes_mean_p0": {
+          "n": 0,
+          "mean": null,
+          "std": null,
+          "ci95_half_width": null,
+          "min": null,
+          "max": null
+        },
+        "mttr_minutes_p99_p0": {
+          "n": 0,
+          "mean": null,
+          "std": null,
+          "ci95_half_width": null,
+          "min": null,
+          "max": null
+        },
+        "deadline_success_rate": {
+          "n": 3,
+          "mean": 0.7716,
+          "std": 0.0002,
+          "ci95_half_width": 0.0002,
+          "ci95_low": 0.7714,
+          "ci95_high": 0.7717,
+          "min": 0.7714,
+          "max": 0.7717
+        },
+        "p0_deadline_success_rate": {
+          "n": 3,
+          "mean": 0.4458,
+          "std": 0.0004,
+          "ci95_half_width": 0.0005,
+          "ci95_low": 0.4453,
+          "ci95_high": 0.4462,
+          "min": 0.4453,
+          "max": 0.446
+        },
+        "p0_sla_violation_rate": {
+          "n": 3,
+          "mean": 0.5542,
+          "std": 0.0004,
+          "ci95_half_width": 0.0005,
+          "ci95_low": 0.5538,
+          "ci95_high": 0.5547,
+          "min": 0.554,
+          "max": 0.5547
+        },
+        "recovery_success_rate": {
+          "n": 3,
+          "mean": 0.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "data_integrity_rate": {
+          "n": 3,
+          "mean": 0.9598,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 0.9598,
+          "ci95_high": 0.9598,
+          "min": 0.9598,
+          "max": 0.9598
+        },
+        "checksum_match_rate": {
+          "n": 3,
+          "mean": 1.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 1.0,
+          "ci95_high": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "privacy_blocked": {
+          "n": 3,
+          "mean": 0.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "privacy_violations": {
+          "n": 3,
+          "mean": 35.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 35.0,
+          "ci95_high": 35.0,
+          "min": 35.0,
+          "max": 35.0,
+          "total": 105,
+          "all_zero": false
+        },
+        "needs_review_total": {
+          "n": 3,
+          "mean": 0.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "p0_mean_position": {
+          "n": 3,
+          "mean": 1415.923,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 1415.923,
+          "ci95_high": 1415.923,
+          "min": 1415.923,
+          "max": 1415.923
+        },
+        "p0_in_first_100": {
+          "n": 3,
+          "mean": 19.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 19.0,
+          "ci95_high": 19.0,
+          "min": 19.0,
+          "max": 19.0
+        },
+        "recovery_attempts_total": {
+          "n": 3,
+          "mean": 0.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "processing_steps_per_message": {
+          "n": 3,
+          "mean": 1.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 1.0,
+          "ci95_high": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        }
+      }
+    },
+    "generic_self_healing": {
+      "metrics": {
+        "mttr_minutes_mean_overall": {
+          "n": 3,
+          "mean": 83.2705,
+          "std": 1.05,
+          "ci95_half_width": 1.1882,
+          "ci95_low": 82.0823,
+          "ci95_high": 84.4586,
+          "min": 82.1334,
+          "max": 84.2034
+        },
+        "mttr_minutes_p99_overall": {
+          "n": 3,
+          "mean": 147.5743,
+          "std": 1.7506,
+          "ci95_half_width": 1.981,
+          "ci95_low": 145.5933,
+          "ci95_high": 149.5553,
+          "min": 145.554,
+          "max": 148.642
+        },
+        "mttr_minutes_mean_p0": {
+          "n": 3,
+          "mean": 96.5075,
+          "std": 9.0736,
+          "ci95_half_width": 10.2677,
+          "ci95_low": 86.2397,
+          "ci95_high": 106.7752,
+          "min": 87.4948,
+          "max": 105.6408
+        },
+        "mttr_minutes_p99_p0": {
+          "n": 3,
+          "mean": 143.863,
+          "std": 2.5982,
+          "ci95_half_width": 2.9401,
+          "ci95_low": 140.9229,
+          "ci95_high": 146.8031,
+          "min": 142.118,
+          "max": 146.849
+        },
+        "deadline_success_rate": {
+          "n": 3,
+          "mean": 0.7689,
+          "std": 0.0006,
+          "ci95_half_width": 0.0007,
+          "ci95_low": 0.7682,
+          "ci95_high": 0.7697,
+          "min": 0.7682,
+          "max": 0.7693
+        },
+        "p0_deadline_success_rate": {
+          "n": 3,
+          "mean": 0.4492,
+          "std": 0.0023,
+          "ci95_half_width": 0.0026,
+          "ci95_low": 0.4466,
+          "ci95_high": 0.4519,
+          "min": 0.4467,
+          "max": 0.4513
+        },
+        "p0_sla_violation_rate": {
+          "n": 3,
+          "mean": 0.5508,
+          "std": 0.0023,
+          "ci95_half_width": 0.0026,
+          "ci95_low": 0.5481,
+          "ci95_high": 0.5534,
+          "min": 0.5487,
+          "max": 0.5533
+        },
+        "recovery_success_rate": {
+          "n": 3,
+          "mean": 1.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 1.0,
+          "ci95_high": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "data_integrity_rate": {
+          "n": 3,
+          "mean": 1.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 1.0,
+          "ci95_high": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "checksum_match_rate": {
+          "n": 3,
+          "mean": 1.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 1.0,
+          "ci95_high": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "privacy_blocked": {
+          "n": 3,
+          "mean": 0.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "privacy_violations": {
+          "n": 3,
+          "mean": 15.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 15.0,
+          "ci95_high": 15.0,
+          "min": 15.0,
+          "max": 15.0,
+          "total": 45,
+          "all_zero": false
+        },
+        "needs_review_total": {
+          "n": 3,
+          "mean": 0.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "p0_mean_position": {
+          "n": 3,
+          "mean": 1400.955,
+          "std": 3.3387,
+          "ci95_half_width": 3.7781,
+          "ci95_low": 1397.1769,
+          "ci95_high": 1404.7331,
+          "min": 1398.572,
+          "max": 1404.771
+        },
+        "p0_in_first_100": {
+          "n": 3,
+          "mean": 19.6667,
+          "std": 0.5774,
+          "ci95_half_width": 0.6533,
+          "ci95_low": 19.0133,
+          "ci95_high": 20.32,
+          "min": 19.0,
+          "max": 20.0
+        },
+        "recovery_attempts_total": {
+          "n": 3,
+          "mean": 219.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 219.0,
+          "ci95_high": 219.0,
+          "min": 219.0,
+          "max": 219.0
+        },
+        "processing_steps_per_message": {
+          "n": 3,
+          "mean": 1.073,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 1.073,
+          "ci95_high": 1.073,
+          "min": 1.073,
+          "max": 1.073
+        }
+      }
+    },
+    "clinical_priority_only": {
+      "metrics": {
+        "mttr_minutes_mean_overall": {
+          "n": 0,
+          "mean": null,
+          "std": null,
+          "ci95_half_width": null,
+          "min": null,
+          "max": null
+        },
+        "mttr_minutes_p99_overall": {
+          "n": 0,
+          "mean": null,
+          "std": null,
+          "ci95_half_width": null,
+          "min": null,
+          "max": null
+        },
+        "mttr_minutes_mean_p0": {
+          "n": 0,
+          "mean": null,
+          "std": null,
+          "ci95_half_width": null,
+          "min": null,
+          "max": null
+        },
+        "mttr_minutes_p99_p0": {
+          "n": 0,
+          "mean": null,
+          "std": null,
+          "ci95_half_width": null,
+          "min": null,
+          "max": null
+        },
+        "deadline_success_rate": {
+          "n": 3,
+          "mean": 0.9329,
+          "std": 0.0006,
+          "ci95_half_width": 0.0006,
+          "ci95_low": 0.9323,
+          "ci95_high": 0.9336,
+          "min": 0.9323,
+          "max": 0.9333
+        },
+        "p0_deadline_success_rate": {
+          "n": 3,
+          "mean": 0.97,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 0.97,
+          "ci95_high": 0.97,
+          "min": 0.97,
+          "max": 0.97
+        },
+        "p0_sla_violation_rate": {
+          "n": 3,
+          "mean": 0.03,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 0.03,
+          "ci95_high": 0.03,
+          "min": 0.03,
+          "max": 0.03
+        },
+        "recovery_success_rate": {
+          "n": 3,
+          "mean": 0.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "data_integrity_rate": {
+          "n": 3,
+          "mean": 0.9663,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 0.9663,
+          "ci95_high": 0.9663,
+          "min": 0.9663,
+          "max": 0.9663
+        },
+        "checksum_match_rate": {
+          "n": 3,
+          "mean": 1.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 1.0,
+          "ci95_high": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "privacy_blocked": {
+          "n": 3,
+          "mean": 0.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "privacy_violations": {
+          "n": 3,
+          "mean": 15.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 15.0,
+          "ci95_high": 15.0,
+          "min": 15.0,
+          "max": 15.0,
+          "total": 45,
+          "all_zero": false
+        },
+        "needs_review_total": {
+          "n": 3,
+          "mean": 21.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 21.0,
+          "ci95_high": 21.0,
+          "min": 21.0,
+          "max": 21.0
+        },
+        "p0_mean_position": {
+          "n": 3,
+          "mean": 337.0257,
+          "std": 1.1728,
+          "ci95_half_width": 1.3271,
+          "ci95_low": 335.6986,
+          "ci95_high": 338.3528,
+          "min": 335.758,
+          "max": 338.072
+        },
+        "p0_in_first_100": {
+          "n": 3,
+          "mean": 98.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 98.0,
+          "ci95_high": 98.0,
+          "min": 98.0,
+          "max": 98.0
+        },
+        "recovery_attempts_total": {
+          "n": 3,
+          "mean": 0.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "processing_steps_per_message": {
+          "n": 3,
+          "mean": 1.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 1.0,
+          "ci95_high": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        }
+      }
+    },
+    "proposed_framework": {
+      "metrics": {
+        "mttr_minutes_mean_overall": {
+          "n": 3,
+          "mean": 43.9885,
+          "std": 2.1668,
+          "ci95_half_width": 2.452,
+          "ci95_low": 41.5365,
+          "ci95_high": 46.4405,
+          "min": 41.8032,
+          "max": 46.1364
+        },
+        "mttr_minutes_p99_overall": {
+          "n": 3,
+          "mean": 66.935,
+          "std": 0.5144,
+          "ci95_half_width": 0.5821,
+          "ci95_low": 66.3529,
+          "ci95_high": 67.5171,
+          "min": 66.439,
+          "max": 67.466
+        },
+        "mttr_minutes_mean_p0": {
+          "n": 3,
+          "mean": 13.3459,
+          "std": 2.2642,
+          "ci95_half_width": 2.5622,
+          "ci95_low": 10.7837,
+          "ci95_high": 15.9081,
+          "min": 10.7382,
+          "max": 14.813
+        },
+        "mttr_minutes_p99_p0": {
+          "n": 3,
+          "mean": 43.389,
+          "std": 19.2788,
+          "ci95_half_width": 21.816,
+          "ci95_low": 21.573,
+          "ci95_high": 65.205,
+          "min": 32.167,
+          "max": 65.65
+        },
+        "deadline_success_rate": {
+          "n": 3,
+          "mean": 0.9288,
+          "std": 0.0006,
+          "ci95_half_width": 0.0007,
+          "ci95_low": 0.9281,
+          "ci95_high": 0.9296,
+          "min": 0.9281,
+          "max": 0.9292
+        },
+        "p0_deadline_success_rate": {
+          "n": 3,
+          "mean": 0.965,
+          "std": 0.0017,
+          "ci95_half_width": 0.0019,
+          "ci95_low": 0.9631,
+          "ci95_high": 0.9669,
+          "min": 0.9633,
+          "max": 0.9667
+        },
+        "p0_sla_violation_rate": {
+          "n": 3,
+          "mean": 0.035,
+          "std": 0.0017,
+          "ci95_half_width": 0.0019,
+          "ci95_low": 0.0331,
+          "ci95_high": 0.0369,
+          "min": 0.0333,
+          "max": 0.0367
+        },
+        "recovery_success_rate": {
+          "n": 3,
+          "mean": 1.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 1.0,
+          "ci95_high": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "data_integrity_rate": {
+          "n": 3,
+          "mean": 1.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 1.0,
+          "ci95_high": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "checksum_match_rate": {
+          "n": 3,
+          "mean": 1.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 1.0,
+          "ci95_high": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "privacy_blocked": {
+          "n": 3,
+          "mean": 35.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 35.0,
+          "ci95_high": 35.0,
+          "min": 35.0,
+          "max": 35.0
+        },
+        "privacy_violations": {
+          "n": 3,
+          "mean": 0.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "total": 0,
+          "all_zero": true
+        },
+        "needs_review_total": {
+          "n": 3,
+          "mean": 21.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 21.0,
+          "ci95_high": 21.0,
+          "min": 21.0,
+          "max": 21.0
+        },
+        "p0_mean_position": {
+          "n": 3,
+          "mean": 335.5323,
+          "std": 0.7474,
+          "ci95_half_width": 0.8458,
+          "ci95_low": 334.6866,
+          "ci95_high": 336.3781,
+          "min": 334.696,
+          "max": 336.135
+        },
+        "p0_in_first_100": {
+          "n": 3,
+          "mean": 98.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 98.0,
+          "ci95_high": 98.0,
+          "min": 98.0,
+          "max": 98.0
+        },
+        "recovery_attempts_total": {
+          "n": 3,
+          "mean": 219.0,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 219.0,
+          "ci95_high": 219.0,
+          "min": 219.0,
+          "max": 219.0
+        },
+        "processing_steps_per_message": {
+          "n": 3,
+          "mean": 1.073,
+          "std": 0.0,
+          "ci95_half_width": 0.0,
+          "ci95_low": 1.073,
+          "ci95_high": 1.073,
+          "min": 1.073,
+          "max": 1.073
+        }
+      }
+    }
+  },
+  "run_metadata": {
+    "model_version": "urgency-model-v2.0.0",
+    "model": "decision_tree",
+    "feature_set": "ablation_c_masked_aware",
+    "ablation": "Ablation C (Masked-Aware: + missingness indicators)",
+    "p0_threshold": 0.05,
+    "thresholds": {
+      "p0": 0.05,
+      "p1": 0.15,
+      "p2": 0.05
+    },
+    "calibration_method": "isotonic",
+    "feature_schema_hash": "5a6afb85502ecf818dda6c64d0ee9adc11797cd241b2975ac58194308bccbacf",
+    "seeds": [
+      42,
+      43,
+      44
+    ],
+    "trials": 5,
+    "uncertainty_escalation": true
+  }
+}

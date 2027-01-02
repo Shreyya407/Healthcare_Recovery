@@ -43,6 +43,8 @@ vendor/
 # Small, PHI-free Phase 2 result exports for the team Excel log
 !docs/EXPERIMENT_RESULTS_PHASE2.csv
 !docs/EXPERIMENT_RESULTS_PHASE2.jsonl
+!docs/EXPERIMENT_RESULTS_MULTISEED.csv
+!docs/EXPERIMENT_RESULTS_MULTISEED.json
 
 # FHIR JSON / XML bundles from Synthea (payload realism sample)
 output/**/*.json
@@ -233,6 +235,11 @@ lane_a_smoke_output*/
 lane_a_integration_*.json
 logs/lane_a_smoke_report.json
 logs/lane_a_integration_report.json
+
+# Local Review 1 handout files (keep out of Git)
+Review1 documents/
+# Generated Review 1 documents (local only; never commit)
+output/review1_docs/
 
 # ---------------------------------------------------------------------------
 # 10. Explicitly tracked (do not ignore) - documentation & templates

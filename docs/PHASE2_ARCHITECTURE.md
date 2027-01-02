@@ -15,28 +15,32 @@ This branch (`feat/phase2-ml-recovery-orchestrator`) adds the Phase 2 scaffold o
 | `orchestrator/router.py` | Routing view, configuration replay engines, rule-isolation check helper |
 | `orchestrator/benchmark.py` | Deterministic 3,000-message workload with all 7 failure classes and policy-violation payloads |
 | `orchestrator/evaluation.py` | Four-configuration repeated-trial evaluation, timing model, metrics |
-| `train_model.py` | Ablation A / Ablation B training, constrained threshold tuning, slice metrics, plots |
+| `train_model.py` | Ablation A / B / C training, calibration, per-tier thresholds, two-stage model, drift check, slice metrics, plots |
 | `evaluate_recovery.py` | Repeated-trial benchmark runner, privacy/rule assertions, MD/CSV/JSONL exports |
 | `tests/` | Pytest unit tests (no data files required) |
 | `.github/workflows/ci.yml` | Runs the tests on push and pull request |
 
 ## 2. Model training (`train_model.py`)
 
-Two feature sets with the same protocol:
+Three feature sets with the same protocol:
 
 - **Ablation A (Metadata-Only Baseline)**: `vital_abnormality_score`, `record_age_hours`, `completeness_ratio`, `phi_field_count`, `payload_size_bytes`.
 - **Ablation B (+ `encounter_class_observed`)**: the five features plus the observed encounter class (one-hot over fixed categories; unknown or unseen values map to `unknown`). The field is observed at inference time. On masked-metadata corruption it is `unknown`, so the model falls back to the five features. No label leakage.
+- **Ablation C (Masked-Aware)**: Ablation B plus missingness indicators (`is_class_masked`, `missing_vitals_flag`, `vital_dropout_count`) and validation flags (`missing_patient_id`, `bad_date_format`, `duplicate_flag`).
 
 Protocol:
 
 - Split: Phase 1 patient-grouped 80/20 split (57,035 train rows / 906 patients; 11,805 test rows / 227 patients; zero patient overlap).
 - Validation: patient-grouped 15% slice of train (9,238 rows). Phase 1 injects failures only into test, so the validation slice is clean.
-- Threshold: constrained objective. Constraint: validation P0 recall >= 0.75. Then maximise validation P0 F1, validation macro-F1, validation P0 precision.
-- Models: logistic regression, decision tree, random forest, XGBoost, LightGBM.
-- Selection: highest corrupted P0 recall, then corrupted macro-F1, within Ablation B. A precision-balanced alternative (highest corrupted P0 F1) is also reported.
-- Slices: full test, clean test, corrupted test, and corrupted subtypes `masked_class`, `vital_dropout`, `stale`, `format_anomaly`. Each slice reports per-tier precision, recall, F1, P0 PR-AUC, macro PR-AUC, and macro-F1.
-- Save (gitignored): `artifacts/models/urgency_model.pkl` + `model_metadata.json`, `artifacts/metrics/model_comparison*.{csv,json}`, `artifacts/plots/*.png`. Tracked summary: `docs/MODEL_RESULTS.md`.
-- SHAP is not installed. Feature importance uses deterministic permutation (mean drop in corrupted P0 recall).
+- Calibration: temperature scaling and per-class isotonic regression are fitted on the validation slice; the calibrator with lower validation ECE is kept.
+- Threshold: constrained objective. Constraint: validation P0 recall >= 0.75. Then maximise validation P0 F1, validation macro-F1, validation P0 precision. P1 and P2 thresholds maximise validation P1 and P2 F1.
+- Models: logistic regression, decision tree, random forest, XGBoost, LightGBM, plus a two-stage model (recall-first logistic-regression screener and precision-strong random-forest secondary).
+- Selection: within Ablation C, maximise corrupted P0 F1, then corrupted macro-F1, then corrupted P0 recall. This selects the precision-weighted `decision_tree` (corrupted P0 precision 1.000, recall 0.607, F1 0.755, macro-F1 0.796). The recall-first `two_stage_lr_rf` (recall 0.836, precision 0.141, F1 0.241) is reported as the ablation alternative.
+- Trade-off: `decision_tree` has few false P0 alerts, so replay P0 placement and deadline success are better (overall deadline success 0.9292, P0 deadline success 0.9667, 98 P0 in first 100, 0 privacy violations). `two_stage_lr_rf` raises corrupted P0 recall but adds false P0 alerts on masked-class rows; replay deadline success drops to 0.878 and P0 placement drops to 80. It stays an ablation alternative only.
+- Note: the Logistic Regression screener in `two_stage_lr_rf` can print a convergence warning (`max_iter=3000`). The warning is non-blocking and does not change the reported metrics or the selected model.
+- Slices: full test, clean test, corrupted test, and corrupted subtypes `masked_class`, `vital_dropout`, `stale`, `format_anomaly`. Each slice reports per-tier precision, recall, F1, P0 PR-AUC, macro PR-AUC, ECE, and macro-F1.
+- Save (gitignored): `artifacts/models/urgency_model.pkl` + `model_metadata.json` + `model_card.json` + `model_manifest.json`, `artifacts/metrics/model_comparison*.{csv,json}`, `artifacts/plots/*.png`. Tracked summaries: `docs/MODEL_RESULTS.md` and `docs/MODEL_CARD.md`.
+- SHAP is optional. When it is not installed, feature importance uses deterministic permutation (mean drop in corrupted P0 recall).
 
 ## 3. Failure classes
 
@@ -118,6 +122,6 @@ Outputs:
 
 ```bash
 SYNTHEA_ACTOR=Bhargavi python train_model.py --seed 42 --actor Bhargavi
-SYNTHEA_ACTOR=Shreya python evaluate_recovery.py --trials 5 --seed 42 --actor Shreya
+SYNTHEA_ACTOR=Shreya python evaluate_recovery.py --seeds 42,43,44 --trials 5 --actor Shreya
 python -m pytest -q
 ```
