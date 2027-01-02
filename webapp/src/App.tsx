@@ -159,10 +159,9 @@ export default function App() {
         <main className="ops-content">
           {AUTH_MODE === "local_demo" && (
             <div className="notice notice-warn" style={{ marginBottom: 12 }}>
-              <AlertTriangle size={14} aria-hidden="true" />
+              <AlertTriangle size={15} aria-hidden="true" />
               <span>
-                <strong>Local Demo Mode:</strong> Cognito sign-in is bypassed for offline lab
-                demonstration. API endpoint:{" "}
+                <strong>Local Demo Mode</strong> — Cognito sign-in bypassed. API:{" "}
                 <span className="mono">{API_BASE_URL}</span>.
               </span>
             </div>

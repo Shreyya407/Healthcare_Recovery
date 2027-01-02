@@ -683,8 +683,50 @@ def get_replay_comparison() -> dict[str, Any]:
     }
 
 
+ACTION_LOG_MD = ROOT / "ACTION_LOG.md"
+
+
+def _read_action_log_markdown() -> list[dict[str, Any]]:
+    """Parse real, sanitized records from tracked ACTION_LOG.md when JSONL is absent."""
+    if not ACTION_LOG_MD.exists():
+        return []
+    records: list[dict[str, Any]] = []
+    in_table = False
+    for raw_line in ACTION_LOG_MD.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw_line.strip()
+        if line.startswith("| # | timestamp_utc |"):
+            in_table = True
+            continue
+        if not in_table:
+            continue
+        if line.startswith("|---"):
+            continue
+        if not line.startswith("|"):
+            break
+        parts = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(parts) < 9:
+            continue
+        records.append(
+            {
+                "timestamp_utc": parts[1],
+                "run_id": parts[2],
+                "actor": parts[3],
+                "action_type": parts[4],
+                "command_or_function": parts[5],
+                "row_counts_before_after": parts[6],
+                "status": parts[7],
+                "notes": parts[8],
+            }
+        )
+    return records
+
+
 def get_audit_entries(actor: str | None = None, limit: int = 100) -> dict[str, Any]:
     records = read_records()
+    source = "logs/action_audit_log.jsonl"
+    if not records:
+        records = _read_action_log_markdown()
+        source = "ACTION_LOG.md"
     if actor:
         records = [r for r in records if str(r.get("actor", "")).lower() == actor.strip().lower()]
     sanitized = [
@@ -704,7 +746,7 @@ def get_audit_entries(actor: str | None = None, limit: int = 100) -> dict[str, A
         "total": len(records),
         "actors": sorted({str(r.get("actor", "")) for r in records if r.get("actor")}),
         "entries": sanitized,
-        "source": "logs/action_audit_log.jsonl",
+        "source": source,
     }
 
 

@@ -81,12 +81,12 @@ export function Sidebar({
       >
         <div className="sidebar-brand">
           <div className="brand-mark" aria-hidden="true">
-            <Activity size={16} strokeWidth={2.2} />
+            <Activity size={17} strokeWidth={2.2} />
           </div>
           {!collapsed && (
             <div className="brand-text">
               <span className="brand-name">Healthcare Recovery</span>
-              <span className="brand-sub mono">OPS · SYNTHETIC</span>
+              <span className="brand-sub mono">CLOUD OPS</span>
             </div>
           )}
           <button
@@ -127,10 +127,8 @@ export function Sidebar({
         <div className="sidebar-footer">
           {!collapsed && (
             <div className="scope-note">
-              <div className="scope-note-title">Research Scope</div>
-              <div className="scope-note-body">
-                Synthea synthetic data only. TRL 2 → TRL 4 (RRL 3–4). Lab validation.
-              </div>
+              <div className="scope-note-title">Data Source</div>
+              <div className="scope-note-body">Synthea Dataset · No real patient records.</div>
             </div>
           )}
           <button

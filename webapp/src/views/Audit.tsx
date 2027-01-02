@@ -70,7 +70,7 @@ export default function Audit({
         }
       }
       if (q) {
-        const hay = `${entry.timestamp_utc} ${entry.actor} ${entry.action_type} ${entry.command_or_function} ${entry.status} ${entry.notes}`.toLowerCase();
+        const hay = `${entry.timestamp_utc} ${entry.run_id ?? ""} ${entry.actor} ${entry.action_type} ${entry.command_or_function} ${entry.status} ${entry.notes}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -90,20 +90,20 @@ export default function Audit({
         </div>
         <div className="page-bar-actions">
           <span className="tiny mono subtle">
-            {data ? `${filtered.length} / ${data.total} events · ${data.source}` : "—"}
+            {data ? `${filtered.length} / ${data.total} records · ${data.source}` : "—"}
           </span>
           <button type="button" className="btn btn-secondary btn-sm" onClick={load}>
-            <RefreshCw size={12} aria-hidden="true" />
+            <RefreshCw size={13} aria-hidden="true" />
             Refresh
           </button>
         </div>
       </div>
 
       <div className="notice notice-info">
-        <ShieldCheck size={14} aria-hidden="true" />
+        <ShieldCheck size={15} aria-hidden="true" />
         <span>
-          Audit records are sanitized server-side (checksums, local paths, and patient identifiers
-          are excluded). Click any event row to inspect full details.
+          Records are sanitized before display — checksums, local paths, and patient identifiers are
+          excluded. Select any row to inspect full details.
         </span>
       </div>
 
@@ -111,11 +111,11 @@ export default function Audit({
       <section className="panel">
         <div className="panel-body filter-bar">
           <div className="input-with-icon filter-search">
-            <Search size={14} aria-hidden="true" />
+            <Search size={15} aria-hidden="true" />
             <input
               type="search"
               className="input"
-              placeholder="Search timestamp, actor, action, command, or notes…"
+              placeholder="Search execution ID, timestamp, actor, action, or notes…"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -126,7 +126,7 @@ export default function Audit({
           </div>
 
           <select
-            className="select"
+            className="select filter-select"
             value={actorChoice}
             onChange={(e) => setActorChoice(e.target.value)}
             aria-label="Filter by actor"
@@ -139,7 +139,7 @@ export default function Audit({
           </select>
 
           <select
-            className="select"
+            className="select filter-select"
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value);
@@ -148,10 +148,10 @@ export default function Audit({
             aria-label="Filter by status"
           >
             <option value="All">Status: All</option>
-            <option value="success">success</option>
-            <option value="failed">failed</option>
-            <option value="blocked">blocked</option>
-            <option value="warning">warning</option>
+            <option value="success">Success</option>
+            <option value="failed">Failed</option>
+            <option value="blocked">Blocked</option>
+            <option value="planned">Planned</option>
           </select>
 
           <button
@@ -163,8 +163,8 @@ export default function Audit({
             }}
             aria-pressed={privacyOnly}
           >
-            <FileLock2 size={13} aria-hidden="true" />
-            Privacy &amp; Verification Only
+            <FileLock2 size={14} aria-hidden="true" />
+            Privacy &amp; Verification
           </button>
         </div>
       </section>
@@ -172,7 +172,7 @@ export default function Audit({
       {loading && (
         <StatePanel
           kind="loading"
-          title="Loading sanitized audit log…"
+          title="Loading audit records…"
           description="Querying /api/audit"
         />
       )}
@@ -180,7 +180,7 @@ export default function Audit({
       {!loading && error && (
         <StatePanel
           kind="error"
-          title="Failed to load audit log"
+          title="Failed to load audit records"
           description={error}
           actionLabel="Retry"
           onAction={load}
@@ -190,8 +190,10 @@ export default function Audit({
       {!loading && !error && data && (
         <section className="panel">
           <div className="panel-header">
-            <h3 className="panel-title">Action Audit Log</h3>
-            <span className="panel-subtitle mono">newest first · {filtered.length} shown</span>
+            <h3 className="panel-title">Audit Events</h3>
+            <span className="panel-subtitle mono">
+              source: {data.source} · {filtered.length} shown (newest first)
+            </span>
           </div>
           {filtered.length ? (
             <>
@@ -200,35 +202,35 @@ export default function Audit({
                   <thead>
                     <tr>
                       <th>Timestamp (UTC)</th>
+                      <th>Execution ID</th>
                       <th>Actor</th>
-                      <th>Action Type</th>
-                      <th>Command / Function</th>
+                      <th>Action</th>
                       <th>Status</th>
-                      <th>Notes</th>
+                      <th>Details</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filtered.map((entry, idx) => (
                       <tr
-                        key={`${entry.timestamp_utc}-${idx}`}
+                        key={`${entry.timestamp_utc}-${entry.run_id ?? idx}-${idx}`}
                         className={`clickable${selectedIdx === idx ? " row-selected" : ""}`}
                         onClick={() => setSelectedIdx(selectedIdx === idx ? null : idx)}
                       >
                         <td className="mono muted" style={{ whiteSpace: "nowrap" }}>
                           {entry.timestamp_utc}
                         </td>
+                        <td className="mono" style={{ whiteSpace: "nowrap" }}>
+                          {entry.run_id || "—"}
+                        </td>
                         <td>{entry.actor}</td>
                         <td className="mono">{entry.action_type}</td>
-                        <td className="mono cell-clamp" title={entry.command_or_function}>
-                          {entry.command_or_function}
-                        </td>
                         <td>
                           <StatusBadge tone={toneForPipelineStatus(entry.status)} dot>
                             {entry.status}
                           </StatusBadge>
                         </td>
-                        <td className="cell-clamp muted" title={entry.notes}>
-                          {entry.notes || "—"}
+                        <td className="cell-clamp muted" title={entry.command_or_function}>
+                          {entry.command_or_function || entry.notes || "—"}
                         </td>
                       </tr>
                     ))}
@@ -241,7 +243,7 @@ export default function Audit({
                   <div className="detail-drawer">
                     <div className="page-bar">
                       <span className="panel-title mono">
-                        Event Detail · {selectedEntry.timestamp_utc}
+                        {selectedEntry.run_id || "Event"} · {selectedEntry.timestamp_utc}
                       </span>
                       <StatusBadge tone={toneForPipelineStatus(selectedEntry.status)} dot>
                         {selectedEntry.status}
@@ -249,7 +251,7 @@ export default function Audit({
                     </div>
                     <div className="detail-grid" style={{ marginBottom: 8 }}>
                       <div className="spec-box">
-                        <div className="spec-box-title">Actor / Action</div>
+                        <div className="spec-box-title">Metadata</div>
                         <div className="kv-list">
                           <div className="kv-row">
                             <span className="kv-key">Actor</span>
@@ -259,12 +261,18 @@ export default function Audit({
                             <span className="kv-key">Action type</span>
                             <span className="kv-val">{selectedEntry.action_type}</span>
                           </div>
+                          {selectedEntry.row_counts_before_after && (
+                            <div className="kv-row">
+                              <span className="kv-key">Counts</span>
+                              <span className="kv-val">{selectedEntry.row_counts_before_after}</span>
+                            </div>
+                          )}
                         </div>
                       </div>
                       <div className="spec-box">
                         <div className="spec-box-title">Command / Function</div>
                         <div className="mono small" style={{ wordBreak: "break-word" }}>
-                          {selectedEntry.command_or_function}
+                          {selectedEntry.command_or_function || "—"}
                         </div>
                       </div>
                     </div>
@@ -283,7 +291,7 @@ export default function Audit({
               <StatePanel
                 kind="empty"
                 title="No matching audit events"
-                description="Adjust your search query, actor filter, status filter, or privacy toggle."
+                description="Adjust your search term, actor, status, or privacy filter."
               />
             </div>
           )}

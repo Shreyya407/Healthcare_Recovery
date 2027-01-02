@@ -66,7 +66,7 @@ export function TopHeader({
             </span>
             <span className="header-sub">{pageTitle}</span>
           </div>
-          <div className="header-meta">Cloud Operations Console · Synthetic Data Only</div>
+          <div className="header-meta">Cloud Operations Console</div>
         </div>
       </div>
 
