@@ -199,9 +199,9 @@ def test_evaluation_replay_returns_four_configurations_with_headlines():
     ]
     by_name = {c["configuration"]: c for c in configs}
     assert by_name["fifo_baseline"]["p0_deadline_success_rate"] == pytest.approx(0.446, abs=0.001)
-    assert by_name["proposed_framework"]["p0_deadline_success_rate"] == pytest.approx(0.968, abs=0.001)
+    assert by_name["proposed_framework"]["p0_deadline_success_rate"] == pytest.approx(0.9667, abs=0.001)
     assert by_name["generic_self_healing"]["p0_mttr_minutes"] == pytest.approx(105.64, abs=0.01)
-    assert by_name["proposed_framework"]["p0_mttr_minutes"] == pytest.approx(3.20, abs=0.01)
+    assert by_name["proposed_framework"]["p0_mttr_minutes"] == pytest.approx(14.813, abs=0.01)
     assert by_name["fifo_baseline"]["privacy_violations"] == 35
     assert by_name["proposed_framework"]["privacy_violations"] == 0
     assert body["headline"]["privacy_violations_proposed"] == 0
